@@ -251,6 +251,15 @@ The browser returns an sRGB hex value, which the component then converts into th
 Uses the native [EyeDropper API](https://developer.mozilla.org/en-US/docs/Web/API/EyeDropper_API) (Chrome/Edge 95+). The button auto-hides in unsupported browsers.
 :::
 
+## Keyboard shortcuts
+
+While focus is anywhere in the open panel (the area, a slider, or a button):
+
+- **C** copies the current color string, same as the copy button. **Cmd/Ctrl+C** does too when no text is selected; with a selection, the native copy runs instead.
+- **I** opens the eye dropper (only where the EyeDropper API exists).
+
+Fields that take typing (the color text fields, the number inputs and the colorspace select) keep their keys, so typing a `c` or `i` there never triggers a shortcut. The buttons announce their keys with `aria-keyshortcuts` and show them in their tooltips.
+
 ## Properties
 
 The `<color-input>` element exposes these properties:

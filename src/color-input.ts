@@ -238,6 +238,58 @@ export class ColorInput extends HTMLElement {
 
   // #rgb / #rgba → #rrggbb / #rrggbbaa when `no-hex-shorten` is set; any
   // other string passes through untouched
+  #copyValue?: () => Promise<void>
+
+  #onShortcut(ev: KeyboardEvent) {
+    if (ev.defaultPrevented || ev.isComposing || ev.repeat || ev.altKey) return
+    const target = ev.composedPath()[0] as HTMLElement | undefined
+    if (target?.matches?.('input:not([type="range"]), select, option, textarea, [contenteditable]:not([contenteditable="false"])')) return
+    const key = ev.key.toLowerCase()
+    const mod = ev.ctrlKey || ev.metaKey
+    if (key === 'c' && (!mod || (!ev.shiftKey && !this.#hasTextSelection()))) {
+      if (!this.#copyValue) return
+      ev.preventDefault()
+      this.#copyValue()
+    } else if (key === 'i' && !mod && !ev.shiftKey && 'EyeDropper' in window) {
+      ev.preventDefault()
+      this.#pickFromScreen()
+    }
+  }
+
+  // Selected text anywhere (page or this shadow root) keeps native Cmd/Ctrl+C
+  #hasTextSelection(): boolean {
+    const rootSel = (this.#root as any).getSelection?.() as Selection | null | undefined
+    const sel = document.getSelection()
+    if (rootSel?.toString() || sel?.toString()) return true
+    // Firefox/WebKit hide shadow-root selections from toString(); ask for composed ranges
+    const ranges = (sel as any)?.getComposedRanges?.({ shadowRoots: [this.#root] }) as StaticRange[] | undefined
+    return !!ranges?.some(r => !r.collapsed)
+  }
+
+  async #pickFromScreen() {
+    try {
+      const eyeDropper = new (window as any).EyeDropper()
+      const result = await eyeDropper.open()
+      if (result && result.sRGBHex) {
+        const space = this.#space.value
+        // convert to current space and format color
+        const converted = to(result.sRGBHex, space === 'hex' ? 'srgb' : space)
+        const serialized = serialize(converted, {
+          format: space === "hex" ? "hex" : undefined,
+        })
+        const color = this.#hexOut(gencolor(space, displayChannels(space, serialized).ch))
+        this.#value.value = color
+        this.#programmaticUpdate = true
+        this.setAttribute('value', color)
+        this.#programmaticUpdate = false
+        this.#emitChange()
+        this.#renderControls()
+      }
+    } catch {
+      // User cancelled or error occurred
+    }
+  }
+
   #hexOut(color: string): string {
     return this.#noHexShorten.value && /^#(?:[0-9a-f]{3}){1,2}$|^#[0-9a-f]{4}$/i.test(color) ? expandHex(color) : color
   }
@@ -527,31 +579,10 @@ export class ColorInput extends HTMLElement {
     const eyedropperBtn = this.#root.querySelector<HTMLButtonElement>('button.eyedropper-btn')
     if (eyedropperBtn) {
       if ('EyeDropper' in window) {
-        eyedropperBtn.addEventListener('click', async () => {
-          try {
-            const eyeDropper = new (window as any).EyeDropper()
-            const result = await eyeDropper.open()
-            if (result && result.sRGBHex) {
-              const space = this.#space.value
-              // convert to current space and format color
-              const converted = to(result.sRGBHex, space === 'hex' ? 'srgb' : space)
-              const serialized = serialize(converted, {
-                format: space === "hex" ? "hex" : undefined,
-              })
-              const color = this.#hexOut(gencolor(space, displayChannels(space, serialized).ch))
-              this.#value.value = color
-              this.#programmaticUpdate = true
-              this.setAttribute('value', color)
-              this.#programmaticUpdate = false
-              this.#emitChange()
-              this.#renderControls()
-            }
-          } catch {
-            // User cancelled or error occurred
-          }
-        }, { signal })
+        eyedropperBtn.addEventListener('click', () => this.#pickFromScreen(), { signal })
       } else {
         eyedropperBtn.hidden = true
+        eyedropperBtn.removeAttribute('aria-keyshortcuts')
       }
     }
 
@@ -561,7 +592,7 @@ export class ColorInput extends HTMLElement {
     const copyMessageLiveRegion = this.#root.querySelector<HTMLElement>('.copy-message-live-region')
     if (copyBtn && copyMessage && copyMessageLiveRegion) {
       let copyTimeout: number | null = null
-      copyBtn.addEventListener('click', async () => {
+      this.#copyValue = async () => {
         try {
           await navigator.clipboard.writeText(this.#value.value)
           copyMessage.classList.add('show')
@@ -573,8 +604,14 @@ export class ColorInput extends HTMLElement {
             copyTimeout = null
           }, 3000)
         } catch { }
-      }, { signal })
+      }
+      copyBtn.addEventListener('click', () => this.#copyValue?.(), { signal })
     }
+
+    // Keyboard shortcuts while focus is in the panel (#8): C (or Cmd/Ctrl+C
+    // with no text selected) copies the value, I picks a color from screen.
+    // Fields that take typing (text, number, select) keep their keys.
+    this.#panel?.addEventListener('keydown', (ev: KeyboardEvent) => this.#onShortcut(ev), { signal })
 
     // Init space options
     this.#spaceSelect.innerHTML = `
