@@ -454,7 +454,14 @@ export class ColorInput extends HTMLElement {
     (this.#textInput ?? this.#internalTrigger)?.focus(options)
   }
 
+  // Listeners added on connect: aborted on disconnect, so a moved element
+  // (appendChild elsewhere) doesn't stack a second copy of each one
+  #connection: AbortController | null = null
+
   connectedCallback() {
+    this.#connection?.abort()
+    this.#connection = new AbortController()
+    const signal = this.#connection.signal
     this.#upgradeProperty('value')
     this.#upgradeProperty('name')
     this.#upgradeProperty('disabled')
@@ -520,7 +527,7 @@ export class ColorInput extends HTMLElement {
           } catch {
             // User cancelled or error occurred
           }
-        })
+        }, { signal })
       } else {
         eyedropperBtn.hidden = true
       }
@@ -544,7 +551,7 @@ export class ColorInput extends HTMLElement {
             copyTimeout = null
           }, 3000)
         } catch { }
-      })
+      }, { signal })
     }
 
     // Init space options
@@ -576,23 +583,23 @@ export class ColorInput extends HTMLElement {
     if (btn) btn.addEventListener('click', () => {
       if (this.#isInlinePickerVisible()) return
       this.show(btn)
-    })
+    }, { signal })
 
     // Text input validation
     if (this.#textInput) {
       this.#textInput.value = this.#value.value
 
-      this.#textInput.addEventListener('focus', () => { this.#editingField = this.#textInput! })
+      this.#textInput.addEventListener('focus', () => { this.#editingField = this.#textInput! }, { signal })
       this.#textInput.addEventListener('blur', () => {
         this.#editingField = null
         // Revert any uncommitted (invalid or unnormalized) text
         this.#textInput!.value = this.#value.value
         this.#error.value = null
-      })
+      }, { signal })
       this.#textInput.addEventListener('input', () => {
         const ok = this.#validateAndSetColor(this.#textInput!.value)
         this.#error.value = ok ? null : 'Invalid color format'
-      })
+      }, { signal })
     }
 
     // Hold the footer value's layout while the area or a slider is dragged
@@ -608,9 +615,9 @@ export class ColorInput extends HTMLElement {
         this.#heldSlots = null
         if (this.#infoInput && this.#editingField !== this.#infoInput) this.#infoInput.value = this.#value.value
       }
-      window.addEventListener('pointerup', release, true)
-      window.addEventListener('pointercancel', release, true)
-    })
+      window.addEventListener('pointerup', release, { capture: true, signal })
+      window.addEventListener('pointercancel', release, { capture: true, signal })
+    }, { signal })
 
     // Editable color string in the panel footer: paste/type any CSS color
     if (this.#infoInput) {
@@ -628,28 +635,28 @@ export class ColorInput extends HTMLElement {
         focusingClick = this.#editingField !== this.#infoInput
         downX = ev.clientX
         downY = ev.clientY
-      })
+      }, { signal })
       this.#infoInput.addEventListener('mouseup', (ev) => {
         // Only a stationary click; a drag means the user selected a range by
         // hand, and suppressing that mouseup would snap it back to select-all
         const dragged = Math.abs(ev.clientX - downX) > 3 || Math.abs(ev.clientY - downY) > 3
         if (focusingClick && !dragged) ev.preventDefault()
         focusingClick = false
-      })
+      }, { signal })
       this.#infoInput.addEventListener('focus', () => {
         this.#editingField = this.#infoInput!
         this.#editStart = { value: this.#value.value, space: this.#space.value }
         this.#infoInput!.select()
-      })
+      }, { signal })
       this.#infoInput.addEventListener('blur', () => {
         this.#editingField = null
         this.#editStart = null
         this.#infoInput!.value = this.#value.value
         setInvalid(false)
-      })
+      }, { signal })
       this.#infoInput.addEventListener('input', () => {
         setInvalid(!this.#validateAndSetColor(this.#infoInput!.value))
-      })
+      }, { signal })
       this.#infoInput.addEventListener('keydown', (ev: KeyboardEvent) => {
         const info = this.#infoInput!
         if (ev.key === 'Enter') {
@@ -670,7 +677,7 @@ export class ColorInput extends HTMLElement {
           setInvalid(false)
           info.select()
         }
-      })
+      }, { signal })
     }
 
     // Command API handler
@@ -684,7 +691,7 @@ export class ColorInput extends HTMLElement {
       else if (command === 'toggle-popover' || command === 'toggle') {
         if (this.#open.value) this.close(); else this.show(this.#lastInvoker)
       }
-    })
+    }, { signal })
 
     this.#panel?.addEventListener('toggle', () => {
       const el = this.#panel as HTMLElement
@@ -701,12 +708,12 @@ export class ColorInput extends HTMLElement {
         this.#stopReposition()
       }
       this.dispatchEvent(new CustomEvent(isOpen ? 'open' : 'close', { bubbles: true }))
-    })
+    }, { signal })
 
     this.#spaceSelect.addEventListener('change', () => {
       // the colorspace setter re-renders controls itself
       this.colorspace = this.#spaceSelect!.value as ColorSpace
-    })
+    }, { signal })
 
     // Reactive effects
     this.#previewEffectCleanup = effect(() => {
@@ -828,7 +835,7 @@ export class ColorInput extends HTMLElement {
     // is still connecting this element, so look again once parsing is done
     this.#syncAccessibleName()
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', () => this.#syncAccessibleName(), { once: true })
+      document.addEventListener('DOMContentLoaded', () => this.#syncAccessibleName(), { once: true, signal })
     } else {
       queueMicrotask(() => this.#syncAccessibleName())
     }
@@ -892,6 +899,13 @@ export class ColorInput extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this.#connection?.abort()
+    this.#connection = null
+    // Removing an open popover hides it without a toggle event: drop the
+    // stale open state (a toggle command would close instead of open) and
+    // the scroll/resize observers that only run while open
+    this.#open.value = false
+    this.#stopReposition()
     this.#schemeQuery?.removeEventListener?.('change', this.#onSchemeChange)
     this.#schemeQuery = null
     this.#panel?.removeEventListener('transitionend', this.#onPanelTransition as EventListener)
