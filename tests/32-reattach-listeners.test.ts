@@ -92,4 +92,28 @@ describe('re-attaching the element', () => {
     el.remove()
     expect(added.every(a => a.signal?.aborted)).toBe(true)
   })
+
+  it('drops the drag-time footer padding when removed mid-drag', async () => {
+    el.colorspace = 'oklch'
+    el.value = 'oklch(66% 12% 344)'
+    const info = el.shadowRoot.querySelector('input.info') as HTMLInputElement
+    const frame = () => new Promise(r => requestAnimationFrame(() => r(null)))
+    const setChroma = (v: number) => {
+      const range = el.shadowRoot.querySelector('.controls input[type=range].ch-c') as HTMLInputElement
+      range.value = String(v)
+      range.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    el.shadowRoot.querySelector('.controls input[type=range].ch-c')
+      .dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    setChroma(40)
+    await frame()
+    setChroma(5)
+    await frame()
+    expect(info.value).toContain(' ') // held mid-drag
+    el.remove()
+    home.appendChild(el)
+    const after = el.shadowRoot.querySelector('input.info') as HTMLInputElement
+    expect(after.value).toBe(el.value)
+    expect(after.value).not.toContain(' ')
+  })
 })

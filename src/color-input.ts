@@ -906,6 +906,8 @@ export class ColorInput extends HTMLElement {
     // the scroll/resize observers that only run while open
     this.#open.value = false
     this.#stopReposition()
+    // Removed mid-drag: the aborted window pointerup never releases the hold
+    this.#heldSlots = null
     this.#schemeQuery?.removeEventListener?.('change', this.#onSchemeChange)
     this.#schemeQuery = null
     this.#panel?.removeEventListener('transitionend', this.#onPanelTransition as EventListener)
