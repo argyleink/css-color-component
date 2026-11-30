@@ -6,6 +6,10 @@ const { head } = Astro.locals.starlightRoute;
 {head.map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)}
 
 <script>
+  import Color from 'colorjs.io';
+
+  const supportsContrastColor = CSS.supports('color', 'contrast-color(red)');
+
   // Load the color-input web component on the client side only
   // This avoids SSR issues with document/window not being defined
   const colorInputModule = import('color-input').catch(err => {
@@ -65,6 +69,17 @@ const { head } = Astro.locals.starlightRoute;
       const color = first.value;
       document.documentElement.style.setProperty('scrollbar-color', `${color} transparent`);
       document.documentElement.style.setProperty('--sl-color-accent-high', color);
+      if (!supportsContrastColor) {
+        // Same pick contrast-color() makes (custom.css, issue #59): white or black, whichever
+        // reads better on the accent the picker just set.
+        try {
+          const accent = new Color(color);
+          const onAccent = accent.contrast('white', 'WCAG21') >= accent.contrast('black', 'WCAG21') ? 'white' : 'black';
+          document.documentElement.style.setProperty('--docs-on-accent', onAccent);
+        } catch {
+          document.documentElement.style.removeProperty('--docs-on-accent');
+        }
+      }
       pendingFrame = 0;
     }
 

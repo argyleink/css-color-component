@@ -12,24 +12,35 @@
   --sl-color-text-accent: var(--sl-color-accent-high);
 }
 
-/* Accessible text on accent backgrounds */
-.sl-link-button.primary,
-.sl-link-button.primary:hover {
-  color: contrast-color(var(--sl-color-text-accent));
+/* Accessible text on accent backgrounds (issue #59).
+   The accent follows the first picker on the page (Head.astro), so the text on it
+   has to be computed. --docs-on-accent is contrast-color() where supported; without
+   it, a bare `color: contrast-color(var(...))` is invalid at computed-value time and
+   falls back to inherited body text (light gray on the light accent, ~1.1:1), so the
+   fallback is a static theme color here plus a JS-computed value in Head.astro. */
+:root {
+  --docs-on-accent: white;
 }
 
+:root[data-theme='dark'] {
+  --docs-on-accent: var(--sl-color-black);
+}
+
+@supports (color: contrast-color(red)) {
+  :root,
+  :root[data-theme='dark'] {
+    --docs-on-accent: contrast-color(var(--sl-color-text-accent));
+  }
+}
+
+.sl-link-button.primary,
+.sl-link-button.primary:hover,
 [aria-current='page'],
 [aria-current='page']:hover,
-[aria-current='page']:focus {
-  color: contrast-color(var(--sl-color-text-accent));
-}
-
-starlight-file-tree .highlight {
-  color: contrast-color(var(--sl-color-text-accent));
-}
-
+[aria-current='page']:focus,
+starlight-file-tree .highlight,
 .skip-link a:focus {
-  color: contrast-color(var(--sl-color-text-accent));
+  color: var(--docs-on-accent);
 }
 
 /* Hero inline picker */
