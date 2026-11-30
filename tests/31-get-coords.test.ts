@@ -51,7 +51,8 @@ describe('getCoords() / change detail coords (#35)', () => {
 
   it('reads the hue of a gray from another space as 0 in hsl/hwb, not float-noise hues', () => {
     // these used to read hsl [345, 4e-14, 50.2] / hwb [345, ...] and [180, ...]
-    for (const gray of ['oklch(60% 0 none)', 'lab(50 0 0)', 'color(display-p3 0.5 0.5 0.5)']) {
+    // lab(100 0 0) read hsl [120, 50, 99.99..]: noise / noise at L = 100
+    for (const gray of ['oklch(60% 0 none)', 'lab(50 0 0)', 'color(display-p3 0.5 0.5 0.5)', 'lab(100 0 0)', 'lab(0 0 0)', 'oklch(100% 0 none)', 'color(xyz-d65 0 0 0)']) {
       const el = makeEl(gray)
       const hsl = el.getCoords('hsl').coords
       expect(hsl[0]).toBe(0)
