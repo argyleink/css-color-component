@@ -367,6 +367,16 @@ console.log(picker.contrastColor); // "white" or "black"
 
 ## Methods
 
+### getCoords(space?)
+
+The color as numbers instead of a CSS string: `{ space, coords: [x, y, z], alpha }`, in the editing space by default or any supported `colorspace` value. Ranges are the CSS reference ranges: RGB spaces 0-1 (multiply by 255 for 8-bit), `hsl` saturation/lightness and `hwb` whiteness/blackness 0-100, `lab`/`lch` L 0-100, `oklab`/`oklch` L 0-1, hues in degrees. Nothing is gamut-mapped, so a wide-gamut color reads outside 0-1 in `srgb`. Missing channels (`none`, the hue of a gray) read as 0. `hex` reads as `srgb`; an unsupported space throws a `RangeError`.
+
+```js
+picker.value = "#3b82f6";
+picker.getCoords("srgb").coords.map((c) => Math.round(c * 255)); // [59, 130, 246]
+picker.getCoords("oklch"); // { space: "oklch", coords: [0.623, 0.188, 259.8], alpha: 1 }
+```
+
 ### show()
 
 Opens the picker popover programmatically:
@@ -449,6 +459,8 @@ interface ChangeDetail {
   value: string; // CSS color string, e.g., "oklch(70% 20% 240)"
   colorspace: string; // Current color space, e.g., "oklch"
   gamut: string; // Detected gamut: "srgb", "p3", "rec2020", or "xyz"
+  coords: [number, number, number]; // The value's channels as numbers in colorspace (see getCoords())
+  alpha: number; // 0-1
 }
 ```
 

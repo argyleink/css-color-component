@@ -5,6 +5,8 @@ import {
   contrastRatios,
   compositeOver,
   COLOR_SPACES,
+  colorCoords,
+  type ColorCoords,
   detectGamut,
   getColorJSSpaceID,
   isRGBLike,
@@ -32,8 +34,15 @@ import { createTemplate } from './utils/template'
 // @ts-ignore
 import styles from './styles/index.css?inline'
 
-export type { Theme, ColorSpace }
-export interface ChangeDetail { value: string; colorspace: ColorSpace; gamut: string }
+export type { Theme, ColorSpace, ColorCoords }
+export interface ChangeDetail {
+  value: string
+  colorspace: ColorSpace
+  gamut: string
+  /** The value's channels as numbers in `colorspace` (see getCoords()) */
+  coords: [number, number, number]
+  alpha: number
+}
 
 const supportsAnchor = CSS.supports?.('anchor-name: --a') ?? false
 
@@ -242,6 +251,15 @@ export class ColorInput extends HTMLElement {
 
   get gamut() { return this.#gamut.value }
   get contrastColor() { return this.#contrast.value }
+
+  /**
+   * The current color's channels as numbers, in the editing space or any
+   * supported space: `getCoords('srgb').coords.map(c => c * 255)` is 8-bit RGB.
+   * Throws a RangeError for a space the picker doesn't support.
+   */
+  getCoords(space: ColorSpace | string = this.#space.value): ColorCoords {
+    return colorCoords(this.#value.value, space)
+  }
   get initialColorspace() { return asColorSpace(this.getAttribute('initial-colorspace')) }
   set initialColorspace(s: ColorSpace | string | null) {
     const next = asColorSpace(typeof s === 'string' ? s : null)
@@ -972,7 +990,8 @@ export class ColorInput extends HTMLElement {
   }
 
   #emitChange() {
-    const detail: ChangeDetail = { value: this.#value.value, colorspace: this.#space.value, gamut: this.#gamut.value }
+    const { coords, alpha } = this.getCoords()
+    const detail: ChangeDetail = { value: this.#value.value, colorspace: this.#space.value, gamut: this.#gamut.value, coords, alpha }
     this.dispatchEvent(new CustomEvent<ChangeDetail>('change', { detail, bubbles: true }))
   }
 
