@@ -257,8 +257,12 @@ export class ColorInput extends HTMLElement {
    * supported space: `getCoords('srgb').coords.map(c => c * 255)` is 8-bit RGB.
    * Throws a RangeError for a space the picker doesn't support.
    */
-  getCoords(space: ColorSpace | string = this.#space.value): ColorCoords {
-    return colorCoords(this.#value.value, space)
+  getCoords(space: ColorSpace | (string & {}) = this.#space.value): ColorCoords {
+    // Same spelling rules as the colorspace attribute/property: "SRGB" and the
+    // select's "rgb" label both mean srgb
+    const target = toColorSpace(space)
+    if (!target) throw new RangeError(`Unsupported color space: ${space}`)
+    return colorCoords(this.#value.value, target)
   }
   get initialColorspace() { return asColorSpace(this.getAttribute('initial-colorspace')) }
   set initialColorspace(s: ColorSpace | string | null) {

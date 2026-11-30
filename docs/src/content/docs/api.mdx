@@ -369,7 +369,7 @@ console.log(picker.contrastColor); // "white" or "black"
 
 ### getCoords(space?)
 
-The color as numbers instead of a CSS string: `{ space, coords: [x, y, z], alpha }`, in the editing space by default or any supported `colorspace` value. Ranges are the CSS reference ranges: RGB spaces 0-1 (multiply by 255 for 8-bit), `hsl` saturation/lightness and `hwb` whiteness/blackness 0-100, `lab`/`lch` L 0-100, `oklab`/`oklch` L 0-1, hues in degrees. Nothing is gamut-mapped, so a wide-gamut color reads outside 0-1 in `srgb`. Missing channels (`none`, the hue of a gray) read as 0. `hex` reads as `srgb`; an unsupported space throws a `RangeError`.
+The color as numbers instead of a CSS string: `{ space, coords: [x, y, z], alpha }`, in the editing space by default or any supported `colorspace` value. Ranges are the CSS reference ranges: RGB spaces 0-1 (multiply by 255 for 8-bit), `hsl` saturation/lightness and `hwb` whiteness/blackness 0-100, `lab`/`lch` L 0-100, `oklab`/`oklch` L 0-1, hues in degrees. Nothing is gamut-mapped, so a wide-gamut color reads outside 0-1 in `srgb`. Missing channels (`none`, the hue of a gray) read as 0. Space names are read like the `colorspace` attribute (case-insensitive, `rgb` means `srgb`), `hex` reads as `srgb`, and an unsupported space throws a `RangeError`.
 
 ```js
 picker.value = "#3b82f6";

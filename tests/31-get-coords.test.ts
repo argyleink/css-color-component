@@ -49,9 +49,34 @@ describe('getCoords() / change detail coords (#35)', () => {
     expect(Number.isNaN(el.getCoords('hsl').coords[0])).toBe(false)
   })
 
+  it('reads the hue of a gray from another space as 0 in hsl/hwb, not float-noise hues', () => {
+    // these used to read hsl [345, 4e-14, 50.2] / hwb [345, ...] and [180, ...]
+    for (const gray of ['oklch(60% 0 none)', 'lab(50 0 0)', 'color(display-p3 0.5 0.5 0.5)']) {
+      const el = makeEl(gray)
+      const hsl = el.getCoords('hsl').coords
+      expect(hsl[0]).toBe(0)
+      expect(hsl[1]).toBe(0)
+      expect(el.getCoords('hwb').coords[0]).toBe(0)
+    }
+    // a real (if faint) hue is kept
+    expect(colorCoords('hsl(200 0.5% 50%)', 'hsl').coords[0]).toBeCloseTo(200, 6)
+    expect(colorCoords('hwb(200 40% 50%)', 'hwb').coords[0]).toBeCloseTo(200, 6)
+  })
+
+  it('takes the same space spellings as the colorspace property', () => {
+    const el = makeEl('#3b82f6')
+    el.colorspace = 'SRGB'
+    expect(el.colorspace).toBe('srgb')
+    expect(el.getCoords('SRGB').space).toBe('srgb')
+    expect(el.getCoords(' Display-P3 ').space).toBe('display-p3')
+    expect(el.getCoords('rgb').space).toBe('srgb')
+  })
+
   it('throws a RangeError for an unsupported space', () => {
     const el = makeEl('red')
     expect(() => el.getCoords('cmyk')).toThrow(RangeError)
+    expect(() => el.getCoords(null)).toThrow(RangeError)
+    expect(() => el.getCoords('')).toThrow(RangeError)
   })
 
   it('includes coords + alpha in the change event detail', () => {
