@@ -898,6 +898,23 @@ export class ColorInput extends HTMLElement {
     }).join(' ')
   }
 
+  // Element.moveBefore() keeps listeners and state when this hook exists
+  // (no disconnect + connect). Engines differ on the popover: Chromium keeps
+  // it open, Firefox hides it with no toggle event, so re-read the real state
+  // or the toggle command gets stuck on a stale #open.
+  connectedMoveCallback() {
+    const el = this.#panel as HTMLElement | undefined
+    let isOpen = !!el && !el.hasAttribute('hidden')
+    try {
+      isOpen = el?.matches(':popover-open') ?? false
+    } catch { }
+    this.#open.value = isOpen
+    // the anchor's scroll parents and any wrapping <label> may have changed
+    this.#stopReposition()
+    if (isOpen) this.#startReposition()
+    this.#syncAccessibleName()
+  }
+
   disconnectedCallback() {
     this.#connection?.abort()
     this.#connection = null

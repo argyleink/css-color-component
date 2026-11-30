@@ -76,6 +76,31 @@ describe('re-attaching the element', () => {
     expect(opens).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the open state through an atomic moveBefore', () => {
+    // moveBefore() runs connectedMoveCallback instead of disconnect + connect
+    // when the element defines it (jsdom has no moveBefore, so call it as the
+    // engine would); the panel stays open and one toggle command closes it
+    expect(typeof el.connectedMoveCallback).toBe('function')
+    el.show()
+    el.connectedMoveCallback()
+    const closes = vi.fn()
+    el.addEventListener('close', closes)
+    toggleCommand()
+    expect(closes).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens on the first toggle command after a moveBefore that hid the panel', () => {
+    // Firefox's moveBefore hides an open popover without a toggle event
+    el.show()
+    const panel = el.shadowRoot.querySelector('.panel') as HTMLElement
+    panel.setAttribute('hidden', '')
+    el.connectedMoveCallback()
+    const opens = vi.fn()
+    el.addEventListener('open', opens)
+    toggleCommand()
+    expect(opens).toHaveBeenCalledTimes(1)
+  })
+
   it('leaves no window listeners behind when removed mid-drag', () => {
     el.show()
     const range = el.shadowRoot.querySelector('.controls input[type="range"]') as HTMLInputElement
