@@ -110,6 +110,36 @@ describe('keyboard shortcuts (#8)', () => {
     expect($(el, '.eyedropper-btn').hasAttribute('aria-keyshortcuts')).toBe(false)
   })
 
+  // Safari 17's getComposedRanges(...shadowRoots) throws on the options object
+  function variadicOnly(collapsed: boolean) {
+    const sel = document.getSelection() as any
+    sel.getComposedRanges = (...roots: unknown[]) => {
+      if (!(roots[0] instanceof ShadowRoot)) throw new TypeError('Argument 1 must be an instance of ShadowRoot')
+      return [{ collapsed }]
+    }
+    return () => { delete sel.getComposedRanges }
+  }
+
+  it('Cmd/Ctrl+C still copies with the older variadic getComposedRanges', () => {
+    const restore = variadicOnly(true)
+    try {
+      const el = makeEl()
+      const ev = press($(el, '.area-picker'), 'c', { metaKey: true })
+      expect(ev.defaultPrevented).toBe(true)
+      expect(writeText).toHaveBeenCalledWith(el.value)
+    } finally { restore() }
+  })
+
+  it('a shadow selection seen through the variadic getComposedRanges keeps native copy', () => {
+    const restore = variadicOnly(false)
+    try {
+      const el = makeEl()
+      const ev = press($(el, '.area-picker'), 'c', { ctrlKey: true })
+      expect(ev.defaultPrevented).toBe(false)
+      expect(writeText).not.toHaveBeenCalled()
+    } finally { restore() }
+  })
+
   it('buttons advertise their shortcuts', () => {
     const el = makeEl()
     expect($(el, '.copy-btn').getAttribute('aria-keyshortcuts')).toBe('C')

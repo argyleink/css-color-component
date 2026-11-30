@@ -260,7 +260,16 @@ export class ColorInput extends HTMLElement {
     const sel = document.getSelection()
     if (rootSel?.toString() || sel?.toString()) return true
     // Firefox/WebKit hide shadow-root selections from toString(); ask for composed ranges
-    const ranges = (sel as any)?.getComposedRanges?.({ shadowRoots: [this.#root] }) as StaticRange[] | undefined
+    const gcr = (sel as any)?.getComposedRanges
+    if (typeof gcr !== 'function') return false
+    let ranges: StaticRange[]
+    try {
+      ranges = gcr.call(sel, { shadowRoots: [this.#root] })
+    } catch {
+      // Safari 17 shipped the older variadic form, getComposedRanges(...shadowRoots),
+      // and throws a TypeError on the options object
+      try { ranges = gcr.call(sel, this.#root) } catch { return false }
+    }
     return !!ranges?.some(r => !r.collapsed)
   }
 
