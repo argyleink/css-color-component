@@ -170,14 +170,24 @@ export interface ColorCoords {
  * out-of-gamut color reads outside 0-1. Missing channels (`none`, the powerless
  * hue of a gray) read as 0, as they do in CSS conversion.
  */
+// Far below anything a picker channel can show (2 decimals of a 0-100 range),
+// far above float noise from a round trip through XYZ (~1e-13)
+const POWERLESS_EPSILON = 1e-9
+
 export function colorCoords(value: string, space: ColorSpace | string): ColorCoords {
   if (!COLOR_SPACES.includes(space as ColorSpace)) throw new RangeError(`Unsupported color space: ${space}`)
   const target: ColorSpace = space === 'hex' ? 'srgb' : space as ColorSpace
   const parsed = parseCSSColor(value)
   const converted = to(parsed, getColorJSSpaceID(target))
   const num = (n: number | null) => (n === null || Number.isNaN(n) ? 0 : n)
-  const [x, y, z] = converted.coords as [number | null, number | null, number | null]
-  return { space: target, coords: [num(x), num(y), num(z)], alpha: num(parsed.alpha as number | null) }
+  let [x, y, z] = (converted.coords as [number | null, number | null, number | null]).map(num) as [number, number, number]
+  // A gray that arrives from another space (oklch(60% 0 none), lab(50 0 0),
+  // a p3 gray) lands in hsl/hwb with float noise (s = 4e-14, w + b = 99.99..)
+  // that Color.js doesn't treat as powerless, so the hue read 345 or 180.
+  // Snap the noise and zero the hue, as the docs promise for a gray
+  if (target === 'hsl' && Math.abs(y) < POWERLESS_EPSILON) { x = 0; y = 0 }
+  else if (target === 'hwb' && y + z >= 100 - POWERLESS_EPSILON) x = 0
+  return { space: target, coords: [x, y, z], alpha: num(parsed.alpha as number | null) }
 }
 
 export function reverseColorJSSpaceID(space: string): ColorSpace | string {
