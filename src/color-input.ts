@@ -39,7 +39,7 @@ export interface ChangeDetail {
   value: string
   colorspace: ColorSpace
   gamut: string
-  /** The value's channels as numbers in `colorspace` (see getCoords()) */
+  /** The value's channels as numbers in `colorspace` (srgb for hex; see getCoords()) */
   coords: [number, number, number]
   alpha: number
 }
@@ -990,7 +990,9 @@ export class ColorInput extends HTMLElement {
   }
 
   #emitChange() {
-    const { coords, alpha } = this.getCoords()
+    // value is always a parsed, valid color by now; the fallback only guards the event
+    let coords: [number, number, number] = [0, 0, 0], alpha = 1
+    try { ({ coords, alpha } = this.getCoords()) } catch { }
     const detail: ChangeDetail = { value: this.#value.value, colorspace: this.#space.value, gamut: this.#gamut.value, coords, alpha }
     this.dispatchEvent(new CustomEvent<ChangeDetail>('change', { detail, bubbles: true }))
   }
