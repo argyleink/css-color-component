@@ -153,6 +153,33 @@ export function isSameColorSpace(a: ColorSpace | string, b: ColorSpace | string)
   }
 }
 
+export interface ColorCoords {
+  /** The space the coords are in (`hex` reads as `srgb`) */
+  space: ColorSpace
+  /** Channel values as plain numbers in that space's reference range */
+  coords: [number, number, number]
+  /** 0-1 */
+  alpha: number
+}
+
+/**
+ * A color's channels as numbers in any supported space (issue #35), for code
+ * that needs math, not a CSS string. Ranges are the CSS reference ranges:
+ * srgb/display-p3/rec2020/etc 0-1 (x255 for 8-bit), hsl s/l and hwb w/b 0-100,
+ * lab/lch L 0-100, oklab/oklch L 0-1, hues in degrees. No gamut mapping, so an
+ * out-of-gamut color reads outside 0-1. Missing channels (`none`, the powerless
+ * hue of a gray) read as 0, as they do in CSS conversion.
+ */
+export function colorCoords(value: string, space: ColorSpace | string): ColorCoords {
+  const target: ColorSpace = space === 'hex' ? 'srgb' : COLOR_SPACES.includes(space as ColorSpace) ? space as ColorSpace : 'srgb'
+  if (target !== space && space !== 'hex') throw new RangeError(`Unsupported color space: ${space}`)
+  const parsed = parseCSSColor(value)
+  const converted = to(parsed, getColorJSSpaceID(target))
+  const num = (n: number | null) => (n === null || Number.isNaN(n) ? 0 : n)
+  const [x, y, z] = converted.coords as [number | null, number | null, number | null]
+  return { space: target, coords: [num(x), num(y), num(z)], alpha: num(parsed.alpha as number | null) }
+}
+
 export function reverseColorJSSpaceID(space: string): ColorSpace | string {
   if (space === 'p3') return 'display-p3'
   if (space === 'a98rgb') return 'a98-rgb'

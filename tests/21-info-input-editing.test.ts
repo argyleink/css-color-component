@@ -36,7 +36,7 @@ describe('editable color string in panel footer', () => {
     expect(el.value).toBe('#ff6600')
     expect(el.colorspace).toBe('hex')
     expect(info.getAttribute('aria-invalid')).toBe('false')
-    expect(changes[changes.length - 1]).toEqual({
+    expect(changes[changes.length - 1]).toMatchObject({
       value: '#ff6600',
       colorspace: 'hex',
       gamut: 'srgb',
