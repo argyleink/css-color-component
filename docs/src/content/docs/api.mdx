@@ -459,7 +459,7 @@ interface ChangeDetail {
   value: string; // CSS color string, e.g., "oklch(70% 20% 240)"
   colorspace: string; // Current color space, e.g., "oklch"
   gamut: string; // Detected gamut: "srgb", "p3", "rec2020", or "xyz"
-  coords: [number, number, number]; // The value's channels as numbers in colorspace (see getCoords())
+  coords: [number, number, number]; // The value's channels as numbers in colorspace (srgb for hex; see getCoords())
   alpha: number; // 0-1
 }
 ```

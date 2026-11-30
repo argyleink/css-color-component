@@ -171,8 +171,8 @@ export interface ColorCoords {
  * hue of a gray) read as 0, as they do in CSS conversion.
  */
 export function colorCoords(value: string, space: ColorSpace | string): ColorCoords {
-  const target: ColorSpace = space === 'hex' ? 'srgb' : COLOR_SPACES.includes(space as ColorSpace) ? space as ColorSpace : 'srgb'
-  if (target !== space && space !== 'hex') throw new RangeError(`Unsupported color space: ${space}`)
+  if (!COLOR_SPACES.includes(space as ColorSpace)) throw new RangeError(`Unsupported color space: ${space}`)
+  const target: ColorSpace = space === 'hex' ? 'srgb' : space as ColorSpace
   const parsed = parseCSSColor(value)
   const converted = to(parsed, getColorJSSpaceID(target))
   const num = (n: number | null) => (n === null || Number.isNaN(n) ? 0 : n)
