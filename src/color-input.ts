@@ -236,8 +236,6 @@ export class ColorInput extends HTMLElement {
     else this.removeAttribute('no-hex-shorten')
   }
 
-  // #rgb / #rgba → #rrggbb / #rrggbbaa when `no-hex-shorten` is set; any
-  // other string passes through untouched
   #copyValue?: () => Promise<void>
 
   #onShortcut(ev: KeyboardEvent) {
@@ -290,6 +288,8 @@ export class ColorInput extends HTMLElement {
     }
   }
 
+  // #rgb / #rgba → #rrggbb / #rrggbbaa when `no-hex-shorten` is set; any
+  // other string passes through untouched
   #hexOut(color: string): string {
     return this.#noHexShorten.value && /^#(?:[0-9a-f]{3}){1,2}$|^#[0-9a-f]{4}$/i.test(color) ? expandHex(color) : color
   }
