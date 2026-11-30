@@ -185,7 +185,8 @@ export function colorCoords(value: string, space: ColorSpace | string): ColorCoo
   // a p3 gray) lands in hsl/hwb with float noise (s = 4e-14, w + b = 99.99..)
   // that Color.js doesn't treat as powerless, so the hue read 345 or 180.
   // Snap the noise and zero the hue, as the docs promise for a gray
-  if (target === 'hsl' && Math.abs(y) < POWERLESS_EPSILON) { x = 0; y = 0 }
+  // (at L = 0 or 100 Color.js divides noise by noise: lab(100 0 0) read s = 50)
+  if (target === 'hsl' && (Math.abs(y) < POWERLESS_EPSILON || Math.abs(z) < POWERLESS_EPSILON || Math.abs(z - 100) < POWERLESS_EPSILON)) { x = 0; y = 0 }
   else if (target === 'hwb' && y + z >= 100 - POWERLESS_EPSILON) x = 0
   return { space: target, coords: [x, y, z], alpha: num(parsed.alpha as number | null) }
 }
