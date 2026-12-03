@@ -644,6 +644,7 @@ export class AreaPicker {
   #lastRenderedId = 0;
   #workerBusy = false;
   #pendingWorkerMsg: any = null;
+  #renderNonce = signal(0);
 
   constructor(
     element: null | HTMLElement,
@@ -716,11 +717,16 @@ export class AreaPicker {
           this.#worker!.postMessage(msg);
         }
       };
+      // A worker can fail after construction: a CSP without `blob:` in
+      // worker-src blocks the load asynchronously, so no constructor throw
+      // reaches the catch below. Drop to the main-thread renderer and redo
+      // the render that was in flight, or the area stays blank
       this.#worker.onerror = () => {
         this.#workerBusy = false;
         this.#pendingWorkerMsg = null;
         this.#worker?.terminate();
         this.#worker = null;
+        this.#renderNonce.value++;
       };
     } catch {
       this.#worker = null;
@@ -1062,6 +1068,8 @@ export class AreaPicker {
       // track the toggle so flipping it re-renders; the frame callback re-reads
       // the current value, since a frame may already be pending with a stale one
       this.#showGamutBoundaries.value;
+      // bumped when the worker dies, to redo its dropped render on the main thread
+      this.#renderNonce.value;
 
       if (animationId === null) {
         animationId = requestAnimationFrame(() => {
