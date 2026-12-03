@@ -1,7 +1,19 @@
 import { defineConfig, build as viteBuild, type Plugin } from 'vite'
-import { resolve, dirname } from 'node:path'
+import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import dts from 'vite-plugin-dts'
+
+const TERSER_OPTIONS = {
+  compress: {
+    drop_console: false,
+    drop_debugger: true,
+    pure_funcs: ['console.log'],
+    passes: 2
+  },
+  mangle: {
+    safari10: true
+  }
+}
 
 /**
  * Library builds: inline `?worker&inline` workers as JS text instead of base64.
@@ -20,14 +32,14 @@ function inlineWorkerAsText(minifyWithTerser: boolean): Plugin {
     name: 'inline-worker-as-text',
     apply: 'build',
     enforce: 'pre',
-    resolveId(source, importer) {
+    async resolveId(source, importer) {
       if (!importer || !source.endsWith('?worker&inline')) return null
-      return PREFIX + resolve(dirname(importer), source.slice(0, -'?worker&inline'.length))
+      const resolved = await this.resolve(source.slice(0, -'?worker&inline'.length), importer, { skipSelf: true })
+      return resolved ? PREFIX + resolved.id : null
     },
     async load(id) {
       if (!id.startsWith(PREFIX)) return null
       const entry = id.slice(PREFIX.length)
-      this.addWatchFile(entry)
       const out = await viteBuild({
         configFile: false,
         logLevel: 'warn',
@@ -35,7 +47,7 @@ function inlineWorkerAsText(minifyWithTerser: boolean): Plugin {
           write: false,
           target: 'es2019',
           minify: minifyWithTerser ? 'terser' : 'esbuild',
-          terserOptions: minifyWithTerser ? { compress: { drop_debugger: true, pure_funcs: ['console.log'], passes: 2 }, mangle: { safari10: true }, format: { comments: false } } : undefined,
+          terserOptions: minifyWithTerser ? { ...TERSER_OPTIONS, format: { comments: false } } : undefined,
           lib: { entry, formats: ['iife'], name: 'worker', fileName: () => 'worker.js' },
           rollupOptions: { output: { inlineDynamicImports: true } }
         }
@@ -43,6 +55,8 @@ function inlineWorkerAsText(minifyWithTerser: boolean): Plugin {
       const outputs = (Array.isArray(out) ? out : [out]) as Array<{ output: Array<{ type: string; code?: string }> }>
       const chunk = outputs[0]?.output.find((o) => o.type === 'chunk')
       if (!chunk?.code) this.error(`inline-worker-as-text: no output for ${entry}`)
+      // rebuild in watch mode when the worker or anything it imports changes
+      for (const file of (chunk as { moduleIds?: string[] }).moduleIds ?? []) if (!file.startsWith('\0')) this.addWatchFile(file)
       return `const code = ${JSON.stringify(chunk!.code)};
 let blob;
 export default function WorkerWrapper(options) {
@@ -107,15 +121,7 @@ export default defineConfig(({ command, mode }) => {
       minify: isProd ? 'terser' : 'esbuild',
       sourcemap: isProd ? true : false,
       terserOptions: isProd ? {
-        compress: {
-          drop_console: false,
-          drop_debugger: true,
-          pure_funcs: ['console.log'],
-          passes: 2
-        },
-        mangle: {
-          safari10: true
-        },
+        ...TERSER_OPTIONS,
         format: {
           comments: false,
           preamble: '/* color-input web component - https://github.com/pops/css-color-component */'
