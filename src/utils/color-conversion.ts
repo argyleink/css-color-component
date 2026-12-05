@@ -51,10 +51,13 @@ export function gencolor(space: ColorSpace, ch: ChannelRecord): string {
     case 'hwb': return `hwb(${H} ${W}% ${B}%${alphaToString(ALP)})`
     case 'srgb': return `rgb(${R}% ${G}% ${B}%${alphaToString(ALP)})`
     case 'hex': {
-      // Convert percentage to 0-255 range
-      const r = Math.round(Number(R) * 2.55)
-      const g = Math.round(Number(G) * 2.55)
-      const b = Math.round(Number(B) * 2.55)
+      // Percentage to a 0-255 byte, ties rounding up as CSS Color 4 § 16
+      // serializes them (50% is 127.5 → 128, #808080). `* 255 / 100`, not
+      // `* 2.55`: 50 * 2.55 is 127.49999999999999 in floating point → 127
+      const toByte = (pct: unknown) => Math.round(Number(pct) * 255 / 100)
+      const r = toByte(R)
+      const g = toByte(G)
+      const b = toByte(B)
       const a = Number(ALP)
       // Format as hex
       const rh = r.toString(16).padStart(2, '0')
@@ -65,7 +68,7 @@ export function gencolor(space: ColorSpace, ch: ChannelRecord): string {
       const canShorten = rh[0] === rh[1] && gh[0] === gh[1] && bh[0] === bh[1]
 
       if (a < 100) {
-        const alpha = Math.round((a / 100) * 255)
+        const alpha = toByte(a)
         const ah = alpha.toString(16).padStart(2, '0')
 
         if (canShorten && ah[0] === ah[1]) {

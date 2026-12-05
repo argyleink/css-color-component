@@ -91,12 +91,23 @@ describe('color-conversion', () => {
     describe('hex', () => {
       it('should generate hex color strings', () => {
         const result = gencolor('hex', { R: '100', G: '50', B: '0', ALP: '100' })
-        expect(result).toBe('#ff7f00')
+        expect(result).toBe('#ff8000') // 50% = 127.5, ties round up
       })
 
       it('should include alpha in hex when less than 100', () => {
         const result = gencolor('hex', { R: '100', G: '50', B: '0', ALP: '50' })
-        expect(result).toBe('#ff7f0080') // 50% = 0x80 (128/255)
+        expect(result).toBe('#ff800080') // 50% = 0x80 (128/255)
+      })
+
+      it('rounds 127.5 up like browsers do (CSS Color 4 § 16), despite 50 * 2.55 < 127.5 in floats', () => {
+        expect(gencolor('hex', { R: '50', G: '50', B: '50', ALP: '100' })).toBe('#808080')
+        expect(gencolor('hex', { R: '90', G: '10', B: '50', ALP: '100' })).toBe('#e61a80')
+        expect(gencolor('hex', { R: 50, G: 50, B: 50, ALP: 50 } as any)).toBe('#80808080')
+        // every whole and half percent lands where an exact decimal rounding puts it
+        for (let p = 0; p <= 100; p += 0.5) {
+          const want = Math.floor(p * 255 / 100 + 0.5 + 1e-9).toString(16).padStart(2, '0')
+          expect(gencolor('hex', { R: String(p), G: '0', B: '0', ALP: '100' }).replace(/^#(..)0000$|^#(.)00$/, (_, l, s) => l ?? s + s)).toBe(want)
+        }
       })
 
       it('should handle edge cases for hex conversion', () => {
