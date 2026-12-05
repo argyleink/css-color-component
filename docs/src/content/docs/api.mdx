@@ -94,6 +94,30 @@ If `colorspace` is also present, `colorspace` wins.
   </TabItem>
 </Tabs>
 
+### colorspaces
+
+By default the colorspace menu offers every supported space, grouped by gamut. The `colorspaces` attribute limits it to the spaces you list, in your order. Separate names with spaces or commas; they use the same spellings as `colorspace` (`rgb` means `srgb`, case doesn't matter), and unknown names are skipped.
+
+```html
+<color-input value="#3b82f6" colorspaces="hex rgb hsl oklch"></color-input>
+```
+
+<ColorInputDemo value="#3b82f6" colorspaces="hex rgb hsl oklch" showCode={false} />
+
+The first space you list is the fallback. A color that arrives in a space the menu leaves out (a `value`, a pasted or typed string, the `value` property) is converted to it, the same way picking that space from the menu would. `colorspace` and `initial-colorspace` values outside the list are ignored. Removing the current space from the list moves the color into the first one and fires `change`.
+
+With a single space there is nothing to choose, so the menu is hidden:
+
+```html
+<color-input value="oklch(70% 50% 250)" colorspaces="oklch" no-alpha></color-input>
+```
+
+<ColorInputDemo value="oklch(70% 50% 250)" colorspaces="oklch" noAlpha={true} showCode={false} />
+
+:::tip
+Pair `colorspaces` with `no-alpha` when your app only stores opaque colors in one or two formats, such as `hex` for design tokens or `oklch` for a theme builder.
+:::
+
 ### theme
 
 The `theme` attribute controls the visual appearance:
@@ -322,6 +346,14 @@ picker.defaultValue = "oklch(70% 20% 240)";
 picker.form.reset(); // picker.value === "oklch(70% 20% 240)"
 ```
 
+**colorspaces** - The spaces the colorspace menu offers, in menu order
+
+```js
+console.log(picker.colorspaces); // all 16 spaces when the attribute is unset
+picker.colorspaces = ["hex", "oklch"]; // or "hex oklch"; reflects to colorspaces="hex oklch"
+picker.colorspaces = null; // every space again
+```
+
 **noAlpha** - Controls alpha channel visibility
 
 ```js
@@ -362,7 +394,7 @@ console.log(picker.contrastColor); // "white" or "black"
 **form** / **labels** / **validity** / **validationMessage** / **willValidate** - The standard form-control properties, backed by `ElementInternals`. `checkValidity()` and `reportValidity()` are available too.
 
 :::note
-`value`, `colorspace`, `initialColorspace`, `theme`, `noAlpha`, `noHexShorten`, `showGamutBoundaries`, `name`, and `disabled` reflect to attributes. `gamut` and `contrastColor` are derived read-only values.
+`value`, `colorspace`, `colorspaces`, `initialColorspace`, `theme`, `noAlpha`, `noHexShorten`, `showGamutBoundaries`, `name`, and `disabled` reflect to attributes. `gamut` and `contrastColor` are derived read-only values.
 :::
 
 ## Methods
