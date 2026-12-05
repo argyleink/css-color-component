@@ -169,4 +169,40 @@ describe('colorspaces (#34)', () => {
     expect(ok.colorspace).toBe("hsl")
     expect(ok.value).toMatch(/^hsl\(/)
   })
+
+  it('keeps the authored color when colorspaces comes before value or colorspace in markup', () => {
+    document.body.innerHTML = `
+      <color-input id="a" colorspaces="hex hsl" value="lab(50% 40 30)" colorspace="lab"></color-input>
+      <color-input id="b" colorspace="lab" colorspaces="hsl hex" value="lab(50% 40 30)"></color-input>`
+    const a = document.getElementById('a') as any
+    const b = document.getElementById('b') as any
+    expect(a.value).toBe('#bb5846')
+    expect(a.getAttribute('colorspace')).toBe('hex')
+    expect(b.value).toMatch(/^hsl\(9 /)
+    expect(b.getAttribute('value')).toBe(b.value)
+    expect(b.getAttribute('colorspace')).toBe('hsl')
+    expect(select(b).value).toBe('hsl')
+  })
+
+  it('a form reset lands in an offered space after the list narrows', () => {
+    const form = document.createElement('form')
+    form.innerHTML = '<color-input name="c" value="lab(50% 40 30)"></color-input>'
+    document.body.appendChild(form)
+    const el = form.firstElementChild as any
+    el.colorspaces = 'hex hsl'
+    el.value = '#123456'
+    el.formResetCallback() // jsdom's form.reset() skips form-associated custom elements
+    expect(el.colorspace).toBe('hex')
+    expect(el.value).toBe('#bb5846')
+    expect(select(el).value).toBe('hex')
+  })
+
+  it('moves focus off the menu when the list shrinks to one space', () => {
+    const el = mount({ value: '#3b82f6' })
+    select(el).focus()
+    expect(el.shadowRoot.activeElement).toBe(select(el))
+    el.colorspaces = 'lab'
+    expect(select(el).hidden).toBe(true)
+    expect(el.shadowRoot.activeElement).toBe(el.shadowRoot.querySelector('input.info'))
+  })
 })
