@@ -59,6 +59,22 @@ const toColorSpace = (value: unknown): ColorSpace | null => {
   const v = value.trim().toLowerCase()
   return asColorSpace(v === 'rgb' ? 'srgb' : v)
 }
+// The `colorspaces` attribute: a space- or comma-separated list, same
+// spellings as `colorspace`. Unknown names and repeats drop out; a list with
+// nothing usable left means every space, as if the attribute weren't set
+const parseSpaceList = (value: string | null): ColorSpace[] | null => {
+  if (!value) return null
+  const list = [...new Set(value.split(/[\s,]+/).map(toColorSpace).filter((s): s is ColorSpace => !!s))]
+  return list.length ? list : null
+}
+// The default menu: every space, grouped by the gamut it can reach
+const SPACE_GROUPS: [string, ColorSpace[]][] = [
+  ['Standard', ['hex', 'srgb', 'srgb-linear', 'hsl', 'hwb']],
+  ['HDR', ['display-p3', 'a98-rgb']],
+  ['Ultra HDR', ['lab', 'lch', 'oklch', 'oklab', 'rec2020', 'prophoto', 'xyz', 'xyz-d50', 'xyz-d65']],
+]
+// What the menu shows for a space: srgb reads as the CSS function, rgb()
+const spaceOption = (space: ColorSpace) => `<option value="${space}">${space === 'srgb' ? 'rgb' : space}</option>`
 
 // A wrapping <label> also holds the control itself (and maybe others), so
 // collect only its own text, skipping control subtrees and hidden content
@@ -84,7 +100,7 @@ if (typeof sheet.replaceSync === 'function') {
 }
 
 export class ColorInput extends HTMLElement {
-  static get observedAttributes() { return ['value', 'colorspace', 'theme', 'no-alpha', 'no-gamut-boundaries', 'no-hex-shorten', 'initial-colorspace', 'aria-label'] }
+  static get observedAttributes() { return ['value', 'colorspace', 'theme', 'no-alpha', 'no-gamut-boundaries', 'no-hex-shorten', 'initial-colorspace', 'colorspaces', 'aria-label'] }
 
   // Form-associated custom element (HTML § 4.13.7): takes part in <form>
   // submission, FormData, reset, disabled <fieldset>s, and <label for>.
@@ -150,20 +166,50 @@ export class ColorInput extends HTMLElement {
     return asColorSpace(sid === 'rgb' ? 'srgb' : sid) ?? DEFAULT_SPACE
   }
 
+  // The spaces the menu offers (the `colorspaces` attribute), or null for all.
+  // Read from the attribute every time, so it applies during upgrade no
+  // matter which attribute the parser hands over first
+  #spaceList(): ColorSpace[] | null { return parseSpaceList(this.getAttribute('colorspaces')) }
+  #isOffered(space: ColorSpace): boolean {
+    const list = this.#spaceList()
+    return !list || list.includes(space)
+  }
+
+  // `value` converted to `space` at display precision, as a space switch does
+  #convertTo(value: string, space: ColorSpace): string {
+    const converted = toGamut(to(parseCSSColor(value), getColorJSSpaceID(space === 'hex' ? 'srgb' : space)))
+    const out = gencolor(space, displayChannels(space, serialize(converted, { precision: 12 })).ch)
+    return space === 'hex' ? this.#hexOut(out) : out
+  }
+
+  // A color that arrives in a space the menu doesn't offer is edited in the
+  // first space the list names. The original string is kept as the switch
+  // origin, so picking its space again later (if it becomes offered) or
+  // switching back and forth stays lossless
+  #fitToOffered(value: string, space: ColorSpace): { value: string; space: ColorSpace } {
+    const list = this.#spaceList()
+    if (!list || list.includes(space)) return { value, space }
+    const target = list[0]
+    const shown = this.#convertTo(value, target)
+    this.#switchOrigin = { value, space, shown }
+    return { value: shown, space: target }
+  }
+
   get value() { return this.#value.value }
   set value(v: string) {
     if (typeof v !== 'string' || !v) return
     try {
       const parsed = parse(v)
       const prevSpace = this.#space.value
-      const nextSpace = this.#detectSpace(v, parsed.spaceId, prevSpace)
+      const fitted = this.#fitToOffered(v, this.#detectSpace(v, parsed.spaceId, prevSpace))
+      const nextSpace = fitted.space
       // Echoing the current value back (a framework binding `change` to
       // `value`) is a no-op: no re-render, and no change event to echo again
-      if (v === this.#value.value && nextSpace === prevSpace) return
+      if (fitted.value === this.#value.value && nextSpace === prevSpace) return
       this.#space.value = nextSpace
-      this.#value.value = v
+      this.#value.value = fitted.value
       this.#programmaticUpdate = true
-      this.setAttribute('value', v)
+      this.setAttribute('value', fitted.value)
       this.setAttribute('colorspace', this.#space.value)
       this.#programmaticUpdate = false
       this.#syncPanel(this.#space.value !== prevSpace)
@@ -174,8 +220,9 @@ export class ColorInput extends HTMLElement {
   get colorspace() { return this.#space.value }
   set colorspace(s: ColorSpace | string) {
     // An unknown space has no controls to render; ignore it like a bad value
-    const next = s ? toColorSpace(s) : DEFAULT_SPACE
-    if (!next) return
+    const next = s ? toColorSpace(s) : (this.#spaceList()?.[0] ?? DEFAULT_SPACE)
+    // ...and so is a space the `colorspaces` list leaves out of the menu
+    if (!next || !this.#isOffered(next)) return
     const prevSpace = this.#space.value
     // Same space: nothing to convert, re-render or announce (a framework
     // binding `change` to `colorspace` must not recurse or rebuild mid-drag)
@@ -191,16 +238,7 @@ export class ColorInput extends HTMLElement {
       // original string
       const prev = this.#value.value
       const origin = this.#switchOrigin?.shown === prev ? this.#switchOrigin : { value: prev, space: prevSpace }
-      let newValue: string
-      if (next === origin.space) {
-        newValue = origin.value
-      } else {
-        const current = parseCSSColor(origin.value)
-        const targetSpace = next === 'hex' ? 'srgb' : next
-        const converted = toGamut(to(current, getColorJSSpaceID(targetSpace)))
-        const tempStr = serialize(converted, { precision: 12 })
-        newValue = gencolor(next, displayChannels(next, tempStr).ch)
-      }
+      let newValue = next === origin.space ? origin.value : this.#convertTo(origin.value, next)
       if (next === 'hex') {
         newValue = this.#hexOut(newValue)
       }
@@ -269,6 +307,18 @@ export class ColorInput extends HTMLElement {
     const next = asColorSpace(typeof s === 'string' ? s : null)
     if (next) this.setAttribute('initial-colorspace', next)
     else this.removeAttribute('initial-colorspace')
+  }
+
+  /**
+   * The spaces the colorspace menu offers, in menu order (every supported
+   * space when the `colorspaces` attribute is unset). Set an array or a
+   * space/comma-separated string; null or an empty list restores them all.
+   */
+  get colorspaces(): ColorSpace[] { return this.#spaceList() ?? [...COLOR_SPACES] }
+  set colorspaces(v: readonly string[] | string | null) {
+    const list = parseSpaceList(Array.isArray(v) ? v.join(' ') : typeof v === 'string' ? v : null)
+    if (list) this.setAttribute('colorspaces', list.join(' '))
+    else this.removeAttribute('colorspaces')
   }
 
   // ──────────────────────────────────────────────────────────────────────────────
@@ -577,30 +627,7 @@ export class ColorInput extends HTMLElement {
     }
 
     // Init space options
-    this.#spaceSelect.innerHTML = `
-      <optgroup label="Standard">
-        <option value="hex">hex</option>
-        <option value="srgb">rgb</option>
-        <option value="srgb-linear">srgb-linear</option>
-        <option value="hsl">hsl</option>
-        <option value="hwb">hwb</option>
-      </optgroup>
-      <optgroup label="HDR">
-        <option value="display-p3">display-p3</option>
-        <option value="a98-rgb">a98-rgb</option>
-      </optgroup>
-      <optgroup label="Ultra HDR">
-        <option value="lab">lab</option>
-        <option value="lch">lch</option>
-        <option value="oklch">oklch</option>
-        <option value="oklab">oklab</option>
-        <option value="rec2020">rec2020</option>
-        <option value="prophoto">prophoto</option>
-        <option value="xyz">xyz</option>
-        <option value="xyz-d50">xyz-d50</option>
-        <option value="xyz-d65">xyz-d65</option>
-      </optgroup>
-    `
+    this.#renderSpaceOptions()
 
     if (btn) btn.addEventListener('click', () => {
       if (this.#isInlinePickerVisible()) return
@@ -809,10 +836,27 @@ export class ColorInput extends HTMLElement {
 
     // Defaults
     if (!this.hasAttribute('value')) this.setAttribute('value', DEFAULT_VALUE)
-    const resolvedInitialSpace = !this.hasAttribute('colorspace')
+    if (this.#attrsStale) this.#writeBackAttrs()
+    const initialSpace = !this.hasAttribute('colorspace')
       ? asColorSpace(this.getAttribute('initial-colorspace'))
       : null
-    if (resolvedInitialSpace) this.#space.value = resolvedInitialSpace
+    const resolvedInitialSpace = initialSpace && this.#isOffered(initialSpace) ? initialSpace : null
+    if (resolvedInitialSpace) {
+      this.#space.value = resolvedInitialSpace
+      // A value already moved into the first `colorspaces` entry starts over
+      // from the authored string, converted to the initial space instead
+      const origin = this.#switchOrigin
+      if (origin?.shown === this.#value.value && origin.space !== resolvedInitialSpace) {
+        try {
+          const shown = this.#convertTo(origin.value, resolvedInitialSpace)
+          this.#switchOrigin = { ...origin, shown }
+          this.#value.value = shown
+          this.#programmaticUpdate = true
+          this.setAttribute('value', shown)
+          this.#programmaticUpdate = false
+        } catch { this.#programmaticUpdate = false }
+      }
+    }
     if (!this.hasAttribute('colorspace')) {
       // If we have a value attribute, the colorspace was already detected in attributeChangedCallback
       // So we should sync the attribute with the detected internal space value
@@ -977,15 +1021,20 @@ export class ColorInput extends HTMLElement {
       try {
         const parsed = parse(value)
         const prevSpace = this.#space.value
-        this.#value.value = value
-        this.#space.value = this.#detectSpace(value, parsed.spaceId, prevSpace)
+        const fitted = this.#fitToOffered(value, this.#detectSpace(value, parsed.spaceId, prevSpace))
+        this.#value.value = fitted.value
+        this.#space.value = fitted.space
+        if (fitted.value !== value) this.#writeBackAttrs()
         this.#syncPanel(this.#space.value !== prevSpace)
       } catch { }
     }
     if (name === 'colorspace' && value) {
       // Unknown spaces ("foo") are ignored; "HSL" and the "rgb" label resolve
       const next = toColorSpace(value)
-      if (next) {
+      if (next && !this.#isOffered(next)) {
+        // Not in the menu: the attribute goes back to the space in use
+        this.#writeBackAttrs()
+      } else if (next) {
         const prevSpace = this.#space.value
         this.#space.value = next
         if (next !== value) {
@@ -1003,6 +1052,7 @@ export class ColorInput extends HTMLElement {
       this.#noAlpha.value = value !== null
       if (this.#controls) this.#renderControls()
     }
+    if (name === 'colorspaces') this.#applySpaceList()
     if (name === 'aria-label') this.#syncAccessibleName()
     if (name === 'no-gamut-boundaries') {
       this.#showGamutBoundaries.value = value === null
@@ -1010,6 +1060,68 @@ export class ColorInput extends HTMLElement {
     if (name === 'no-hex-shorten') {
       this.#noHexShorten.value = value !== null
     }
+  }
+
+  // Point the value/colorspace attributes back at the color in use after the
+  // `colorspaces` list moved it. Not during upgrade: a setAttribute from inside
+  // attributeChangedCallback makes Chromium and Firefox drain the attribute
+  // callbacks still queued for this element while #programmaticUpdate is set,
+  // so the authored value/colorspace would be skipped. connectedCallback
+  // writes them back once every attribute has been seen
+  #attrsStale = false
+  #writeBackAttrs() {
+    if (!this.#spaceSelect) { this.#attrsStale = true; return }
+    this.#attrsStale = false
+    this.#programmaticUpdate = true
+    if (this.hasAttribute('value')) this.setAttribute('value', this.#value.value)
+    if (this.hasAttribute('colorspace')) this.setAttribute('colorspace', this.#space.value)
+    this.#programmaticUpdate = false
+  }
+
+  // The menu: every space under its gamut group, or exactly the `colorspaces`
+  // list in its own order (a curated list needs no grouping). With a single
+  // space there is nothing to choose, so the menu hides
+  #renderSpaceOptions() {
+    if (!this.#spaceSelect) return
+    const list = this.#spaceList()
+    this.#spaceSelect.innerHTML = list
+      ? list.map(spaceOption).join('')
+      : SPACE_GROUPS.map(([label, spaces]) => `<optgroup label="${label}">${spaces.map(spaceOption).join('')}</optgroup>`).join('')
+    const hadFocus = this.#root.activeElement === this.#spaceSelect
+    this.#spaceSelect.hidden = list?.length === 1
+    // A hidden menu can't hold focus; keep it in the panel, on the color text
+    if (hadFocus && this.#spaceSelect.hidden) this.#infoInput?.focus({ preventScroll: true })
+    this.#spaceSelect.value = this.#space.value
+  }
+
+  // The `colorspaces` list changed: rebuild the menu, and move a color whose
+  // space just left it into the first offered space. Before the first render
+  // (during upgrade) that move is silent, like the value attribute's
+  #applySpaceList() {
+    const space = this.#space.value
+    if (!this.#isOffered(space)) {
+      const fallback = this.#spaceList()![0]
+      if (this.#spaceSelect) {
+        this.#renderSpaceOptions()
+        this.colorspace = fallback
+        return
+      }
+      try {
+        // Fit the authored value attribute when the parser hasn't handed it
+        // over yet (`colorspaces` before `value`), never the built-in default
+        const authored = this.getAttribute('value')
+        let from = this.#value.value
+        let fromSpace = space
+        if (authored && authored !== from) {
+          try { fromSpace = this.#detectSpace(authored, parse(authored).spaceId, space); from = authored } catch { }
+        }
+        const fitted = this.#fitToOffered(from, fromSpace)
+        this.#value.value = fitted.value
+        this.#space.value = fitted.space
+        this.#writeBackAttrs()
+      } catch { }
+    }
+    this.#renderSpaceOptions()
   }
 
   // Bring the panel's space select, sliders and number fields in line with a
@@ -1055,13 +1167,16 @@ export class ColorInput extends HTMLElement {
 
     try {
       const parsed = parse(inputValue)
-      const nextSpace = this.#detectSpace(inputValue, parsed.spaceId, this.#space.value)
+      // A color typed in a space the menu leaves out lands in the first
+      // offered one
+      const fitted = this.#fitToOffered(inputValue, this.#detectSpace(inputValue, parsed.spaceId, this.#space.value))
+      const nextSpace = fitted.space
       const spaceChanged = nextSpace !== this.#space.value
       this.#cancelPendingApply?.()
 
       // Update value and colorspace (typed short hex grows to 6/8 digits
       // under `no-hex-shorten`)
-      const committed = this.#hexOut(inputValue)
+      const committed = this.#hexOut(fitted.value)
       this.#space.value = nextSpace
       this.#value.value = committed
       this.#programmaticUpdate = true
@@ -1084,6 +1199,9 @@ export class ColorInput extends HTMLElement {
   // abandoned edit lands back where it started even when the space came from
   // `initial-colorspace` rather than the value string
   #restoreColor(value: string, space: ColorSpace, { silent = false } = {}) {
+    // A reset target, saved form state or Escape snapshot can name a space
+    // the `colorspaces` list has since dropped: it lands in an offered one
+    try { ({ value, space } = this.#fitToOffered(value, space)) } catch { }
     const spaceChanged = space !== this.#space.value
     this.#space.value = space
     this.#value.value = value

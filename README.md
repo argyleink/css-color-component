@@ -10,7 +10,7 @@ It's meant to be easy to drop into any app while still supporting modern CSS col
 
 - modern CSS color syntax, including wide-gamut spaces
 - inline text editing, numeric inputs, sliders, and a 2D area picker
-- automatic conversion between editing spaces
+- automatic conversion between editing spaces, and a `colorspaces` attribute to choose which ones the menu offers
 - popover UI, anchor positioning, and Shadow DOM + CSS parts
 - gamut detection, contrast readouts, copy, and EyeDropper support
 
