@@ -18,6 +18,7 @@ import {
 } from './color'
 import { AreaPicker } from './area-picker'
 import { formatChannel } from './utils/channel-formatting'
+import { relativeLuminance } from './utils/contrast-contour'
 import { gencolor, parseIntoChannels, preprocessColorInput, displayChannels, type ChannelRecord } from './utils/color-conversion'
 import {
   computeCandidates,
@@ -100,7 +101,7 @@ if (typeof sheet.replaceSync === 'function') {
 }
 
 export class ColorInput extends HTMLElement {
-  static get observedAttributes() { return ['value', 'colorspace', 'theme', 'no-alpha', 'no-gamut-boundaries', 'no-hex-shorten', 'initial-colorspace', 'colorspaces', 'aria-label'] }
+  static get observedAttributes() { return ['value', 'colorspace', 'theme', 'no-alpha', 'no-gamut-boundaries', 'no-hex-shorten', 'initial-colorspace', 'colorspaces', 'aria-label', 'contrast-text', 'contrast-font-size', 'contrast-font-weight'] }
 
   // Form-associated custom element (HTML § 4.13.7): takes part in <form>
   // submission, FormData, reset, disabled <fieldset>s, and <label for>.
@@ -123,6 +124,8 @@ export class ColorInput extends HTMLElement {
   // Hex the picker writes stays 6/8 digits (#ffffff, never #fff)
   #noHexShorten = signal(false)
   #showGamutBoundaries = signal(true)
+  // contrast-text guide lines (#53): text luminance, or null for none
+  #contrastText = signal<{ y: number | null, size: number, weight: number }>({ y: null, size: 16, weight: 400 })
 
   // The opaque surface the preview paints the color on (the panel's Canvas).
   // Translucent colors are composited over it before picking text contrast
@@ -141,6 +144,7 @@ export class ColorInput extends HTMLElement {
   #areaPickerEffectCleanup: ReturnType<typeof effect> | null = null
   #formValueEffectCleanup: ReturnType<typeof effect> | null = null
   #areaPickerGamutBoundariesEffectCleanup: ReturnType<typeof effect> | null = null
+  #areaPickerContrastEffectCleanup: ReturnType<typeof effect> | null = null
   #areaPicker?: AreaPicker
   #programmaticUpdate = false
 
@@ -570,6 +574,10 @@ export class ColorInput extends HTMLElement {
       })
       this.#areaPickerGamutBoundariesEffectCleanup = effect(() => {
         this.#areaPicker?.setShowGamutBoundaries(this.#showGamutBoundaries.value)
+      })
+      this.#areaPickerContrastEffectCleanup = effect(() => {
+        const { y, size, weight } = this.#contrastText.value
+        this.#areaPicker?.setContrastText(y, size, weight)
       })
     }
 
@@ -1002,6 +1010,7 @@ export class ColorInput extends HTMLElement {
     this.#labelObserver?.disconnect()
     this.#observedLabels = []
     this.#areaPickerGamutBoundariesEffectCleanup?.()
+    this.#areaPickerContrastEffectCleanup?.()
     this.#areaPicker?.unmount()
     this.#editingField = null
     this.#editStart = null
@@ -1059,6 +1068,30 @@ export class ColorInput extends HTMLElement {
     }
     if (name === 'no-hex-shorten') {
       this.#noHexShorten.value = value !== null
+    }
+    if (name === 'contrast-text' || name === 'contrast-font-size' || name === 'contrast-font-weight') {
+      this.#syncContrastText()
+    }
+  }
+
+  // Text the area's contrast guides are drawn for: its relative luminance as
+  // painted (gamut mapped to sRGB, alpha ignored), plus the size/weight that
+  // pick the WCAG ratio. An unparseable color draws no guides
+  #syncContrastText() {
+    const text = this.getAttribute('contrast-text')
+    let y: number | null = null
+    if (text) {
+      try {
+        const [r, g, b] = toGamut(to(parseCSSColor(text), 'srgb'), { space: 'srgb' }).coords
+        y = relativeLuminance(r ?? 0, g ?? 0, b ?? 0)
+      } catch { /* unparseable: no guides */ }
+    }
+    const size = parseFloat(this.getAttribute('contrast-font-size') ?? '')
+    const weight = parseFloat(this.getAttribute('contrast-font-weight') ?? '')
+    this.#contrastText.value = {
+      y,
+      size: Number.isFinite(size) && size > 0 ? size : 16,
+      weight: Number.isFinite(weight) ? weight : 400,
     }
   }
 

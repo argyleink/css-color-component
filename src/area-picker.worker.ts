@@ -1,4 +1,5 @@
 import * as colorjs from "colorjs.io/fn";
+import { contrastPolylines, relativeLuminance } from "./utils/contrast-contour";
 
 // Register all color spaces (same set as src/color.ts)
 colorjs.ColorSpace.register(colorjs.sRGB);
@@ -232,7 +233,8 @@ function computePixels(
   H: number,
   targetSpace: string,
   chromaLUT: Float64Array | null,
-  polarLUT: Float64Array | null
+  polarLUT: Float64Array | null,
+  luminance: Float32Array | null = null
 ): Uint8ClampedArray {
   const pixels = new Uint8ClampedArray(W * H * 4);
   for (let y = 0; y < H; y++) {
@@ -259,6 +261,7 @@ function computePixels(
       }
 
       const [r, g, b] = colorjs.to({ spaceId, coords, alpha: null }, targetSpace).coords;
+      if (luminance) luminance[y * W + x] = relativeLuminance(r ?? 0, g ?? 0, b ?? 0, targetSpace === "p3");
       const i = (y * W + x) * 4;
       pixels[i] = Math.round(Math.max(0, Math.min(1, r ?? 0)) * 255);
       pixels[i + 1] = Math.round(Math.max(0, Math.min(1, g ?? 0)) * 255);
@@ -441,7 +444,7 @@ function computeBoundaryPoints(
 // ─── Message handler ────────────────────────────────────────────────────────
 
 self.onmessage = (e: MessageEvent) => {
-  const { id, spaceId, fixedValue, userSpaceId, cssW, cssH, dpr, supportsP3, showGamutBoundaries } = e.data;
+  const { id, spaceId, fixedValue, userSpaceId, cssW, cssH, dpr, supportsP3, showGamutBoundaries, contrastLevels } = e.data;
 
   const config = AREA_CONFIGS[spaceId];
   if (!config) return;
@@ -467,7 +470,12 @@ self.onmessage = (e: MessageEvent) => {
   }
 
   // Compute pixel data at half resolution
-  const pixels = computePixels(effCfg, spaceId, fixedValue, W, H, targetSpace, chromaLUT, polarLUT);
+  const levels: number[] = Array.isArray(contrastLevels) ? contrastLevels : [];
+  const luminance = levels.length ? new Float32Array(W * H) : null;
+  const pixels = computePixels(effCfg, spaceId, fixedValue, W, H, targetSpace, chromaLUT, polarLUT, luminance);
+
+  // Text contrast guides: trace the passing luminance levels over what's painted
+  const contrast = luminance ? contrastPolylines(luminance, W, H, levels, backingW, backingH) : [];
 
   // Compute boundary points at full canvas resolution
   const boundaries = showGamutBoundaries && config.gamutBoundary
@@ -476,7 +484,7 @@ self.onmessage = (e: MessageEvent) => {
 
   // Transfer pixel buffer for zero-copy; LUTs are small so structured clone is fine
   self.postMessage(
-    { id, pixels: pixels.buffer, W, H, backingW, backingH, effConfig: effCfg, chromaLUT, polarLUT, boundaries },
+    { id, pixels: pixels.buffer, W, H, backingW, backingH, effConfig: effCfg, chromaLUT, polarLUT, boundaries, contrast },
     [pixels.buffer] as any
   );
 };

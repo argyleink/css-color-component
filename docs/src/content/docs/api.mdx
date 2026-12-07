@@ -166,6 +166,26 @@ The `no-gamut-boundaries` attribute hides the gamut boundary guide lines from th
 Use `no-gamut-boundaries` when you want a cleaner color field presentation without the extra gamut reference overlays.
 :::
 
+### contrast-text
+
+`contrast-text` draws text contrast guide lines on the 2D area: a dotted line wherever a background color reaches the WCAG 2.x AA minimum against text of that color. Pick inside the passing side and the text stays readable on it.
+
+```html
+<color-input value="hsl(220 90% 55%)" contrast-text="white"></color-input>
+```
+
+<ColorInputDemo value="hsl(220 90% 55%)" colorspace="hsl" contrastText="white" showCode={false} />
+
+The ratio follows the text size, so pair it with `contrast-font-size` (CSS px, default `16`) and `contrast-font-weight` (default `400`). Large-scale text, at least 24px, or 18.67px at weight 700 or more, needs 3:1; everything else needs 4.5:1 ([WCAG 2.2 SC 1.4.3](https://www.w3.org/TR/WCAG22/#contrast-minimum)).
+
+```html
+<color-input value="oklch(65% 0.18 250)" contrast-text="white" contrast-font-size="24" contrast-font-weight="700"></color-input>
+```
+
+<ColorInputDemo value="oklch(65% 0.18 250)" contrastText="white" contrastFontSize={24} contrastFontWeight={700} showCode={false} />
+
+Contrast depends only on luminance, so there are at most two lines: one where darker backgrounds start passing and one where lighter ones do. A mid-tone text color can have neither, in which case nothing is drawn. The text color is gamut mapped to sRGB and its alpha is ignored; the area is measured as it is painted. An unparseable color draws no lines.
+
 ### no-hex-shorten
 
 By default the picker writes the shortest hex that holds the same bytes, so white comes out as `#fff` and translucent white as `#fff8`. The `no-hex-shorten` attribute keeps every hex the picker writes at full length (`#ffffff`, `#ffffff88`): slider and area edits, the eye dropper, switching to hex, a short hex typed into the field, and a short `value` on load.

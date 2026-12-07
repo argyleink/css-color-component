@@ -2,6 +2,7 @@ import { computed, effect, signal } from "@preact/signals-core";
 import { ColorConstructor, inGamut, serialize, to } from "colorjs.io/fn";
 import { getColorJSSpaceID, isRGBLike, type ColorSpace } from "./color";
 import { gencolor, displayChannels } from "./utils/color-conversion";
+import { contrastLevels, contrastPolylines, drawContrastLines, relativeLuminance, wcagMinimumRatio, type Point } from "./utils/contrast-contour";
 import AreaPickerWorker from './area-picker.worker.ts?worker&inline';
 
 type AreaConfig = {
@@ -150,8 +151,9 @@ const supportsP3Canvas = (() => {
 function renderAreaGradient(
   canvas: HTMLCanvasElement,
   getColor: (x: number, y: number) => ColorConstructor,
-  dpr: number
-): CanvasRenderingContext2D | undefined {
+  dpr: number,
+  levels: number[] = []
+): { ctx: CanvasRenderingContext2D, contrast: Point[][] } | undefined {
   // Read actual display size from CSS layout
   const cssW = canvas.clientWidth || 320;
   const cssH = canvas.clientHeight || 200;
@@ -173,11 +175,13 @@ function renderAreaGradient(
   }
   const img = offCtx.createImageData(W, H);
   const d = img.data;
+  const luminance = levels.length ? new Float32Array(W * H) : null;
   for (let y = 0; y < H; y++) {
     const Y = 1 - y / (H - 1);
     for (let x = 0; x < W; x++) {
       const X = x / (W - 1);
       const [r, g, b] = to(getColor(X, Y), targetSpace).coords;
+      if (luminance) luminance[y * W + x] = relativeLuminance(r ?? 0, g ?? 0, b ?? 0, targetSpace === "p3");
       const i = (y * W + x) * 4;
       d[i] = Math.round(Math.max(0, Math.min(1, r ?? 0)) * 255);
       d[i + 1] = Math.round(Math.max(0, Math.min(1, g ?? 0)) * 255);
@@ -195,7 +199,8 @@ function renderAreaGradient(
   }
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(offscreen, 0, 0, backingW, backingH);
-  return ctx;
+  const contrast = luminance ? contrastPolylines(luminance, W, H, levels, backingW, backingH) : [];
+  return { ctx, contrast };
 }
 
 function isInGamut(spaceId: string, coords: [number, number, number], gamutSpace: string): boolean {
@@ -634,6 +639,8 @@ export class AreaPicker {
   #color = signal<null | ColorConstructor>(null);
   #space = signal<null | ColorSpace>(null);
   #showGamutBoundaries = signal(true);
+  // background luminance levels where text reaches its WCAG ratio (#53)
+  #contrastLevels = signal<number[]>([]);
   // store color during drag to prevent jitter from conversions
   #draggingColor = signal<null | ColorConstructor>(null);
   #effectiveConfig = signal<null | AreaConfig>(null);
@@ -705,6 +712,9 @@ export class AreaPicker {
         // Draw boundary lines on main thread (just path drawing, no color math)
         for (const b of result.boundaries) {
           drawBoundaryLine(ctx, b.points, b.closed, b.color, b.lineWidth, b.dash);
+        }
+        if (result.contrast?.length) {
+          drawContrastLines(ctx, result.contrast, result.backingW / (canvas.clientWidth || result.backingW));
         }
 
         // If a newer render was requested while busy, send it now
@@ -1062,6 +1072,7 @@ export class AreaPicker {
       // track the toggle so flipping it re-renders; the frame callback re-reads
       // the current value, since a frame may already be pending with a stale one
       this.#showGamutBoundaries.value;
+      this.#contrastLevels.value;
 
       if (animationId === null) {
         animationId = requestAnimationFrame(() => {
@@ -1090,6 +1101,7 @@ export class AreaPicker {
                   dpr,
                   supportsP3: supportsP3Canvas,
                   showGamutBoundaries,
+                  contrastLevels: this.#contrastLevels.value,
                 };
                 if (this.#workerBusy) {
                   this.#pendingWorkerMsg = msg;
@@ -1119,7 +1131,7 @@ export class AreaPicker {
                 this.#chromaLUT.value = chromaLUT;
                 this.#polarLUT.value = polarLUT;
 
-                const ctx = renderAreaGradient(canvas, (x, y) => {
+                const rendered = renderAreaGradient(canvas, (x, y) => {
                   const coords: [number, number, number] = [0, 0, 0];
                   coords[effCfg.fixedIndex] = pendingHue ?? 0;
                   const xN = effCfg.xInvert ? 1 - x : x;
@@ -1138,10 +1150,11 @@ export class AreaPicker {
                     coords[effCfg.yIndex] = cfgYMin(effCfg) + yN * cfgYRange(effCfg);
                   }
                   return { spaceId: color.spaceId, coords, alpha: null };
-                }, dpr);
-                if (ctx && config.gamutBoundary && showGamutBoundaries) {
-                  renderGamutBoundaries(ctx, effCfg, color.spaceId, userSpaceId, pendingHue ?? 0, dpr, chromaLUT, stretchGamut, polarLUT);
+                }, dpr, this.#contrastLevels.value);
+                if (rendered && config.gamutBoundary && showGamutBoundaries) {
+                  renderGamutBoundaries(rendered.ctx, effCfg, color.spaceId, userSpaceId, pendingHue ?? 0, dpr, chromaLUT, stretchGamut, polarLUT);
                 }
+                if (rendered?.contrast.length) drawContrastLines(rendered.ctx, rendered.contrast, dpr);
               }
             }
           } finally {
@@ -1197,6 +1210,20 @@ export class AreaPicker {
       // If parsing fails, keep the current value or set to null
       this.#color.value = null;
     }
+  }
+
+  /**
+   * Draw WCAG 2.x AA guide lines for text of this color, size (px) and
+   * weight over the area; null text color removes them. `textY` is the
+   * text's relative luminance (0-1).
+   */
+  setContrastText(textY: number | null, fontSizePx = 16, fontWeight = 400) {
+    const levels = textY === null || !Number.isFinite(textY)
+      ? []
+      : contrastLevels(textY, wcagMinimumRatio(fontSizePx, fontWeight));
+    const prev = this.#contrastLevels.value;
+    if (prev.length === levels.length && prev.every((l, i) => l === levels[i])) return;
+    this.#contrastLevels.value = levels;
   }
 
   setShowGamutBoundaries(show: boolean) {

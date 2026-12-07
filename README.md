@@ -13,6 +13,7 @@ It's meant to be easy to drop into any app while still supporting modern CSS col
 - automatic conversion between editing spaces, and a `colorspaces` attribute to choose which ones the menu offers
 - popover UI, anchor positioning, and Shadow DOM + CSS parts
 - gamut detection, contrast readouts, copy, and EyeDropper support
+- `contrast-text` guide lines on the 2D area showing where text of a given color, size and weight passes WCAG AA
 
 Try on [CodePen](https://codepen.io/argyleink/pen/dPGBYZg), use it [inline](https://codepen.io/argyleink/pen/wBzPvaE), or get it on [NPM](https://www.npmjs.com/package/hdr-color-input)
 
