@@ -1576,13 +1576,7 @@ export class ColorInput extends HTMLElement {
         ch[key] = formatted
         channelSignals[key].value = formatted
         range.value = String(ch[key])
-        if (isLabAB) {
-          const n = Number(ch[key])
-          if (signSup) signSup.textContent = n < 0 ? '−' : '+'
-          num.value = stripLeadingZeros(String(Math.abs(n)))
-        } else {
-          num.value = String(ch[key])
-        }
+        syncNum(false)
         pendingApply = apply
         if (rafId === null) {
           rafId = requestAnimationFrame(() => {
