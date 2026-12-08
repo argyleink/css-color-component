@@ -1508,13 +1508,30 @@ export class ColorInput extends HTMLElement {
         this.#emitChange()
       }
 
+      // What the number field shows for ch[key]. While the user is typing in
+      // it, leave text that already reads as that number alone ("0." or "-"
+      // mid-entry): rewriting it would throw away the keystroke
+      const syncNum = (typing: boolean) => {
+        const n = Number(shown(ch[key]))
+        const text = isLabAB ? stripLeadingZeros(String(Math.abs(n))) : shown(ch[key])
+        if (isLabAB && signSup) signSup.textContent = n < 0 ? '−' : '+'
+        if (typing && num.value !== '' && Number(num.value) === Number(text)) return
+        num.value = text
+      }
+      // An unfinished entry ("-", ".", or an emptied field) reads as "" with no
+      // number in it yet: wait for the next keystroke instead of taking it as
+      // 0. Leaving the field puts the current value back
+      num.addEventListener('blur', () => syncNum(false))
+
       const onInput = (ev: Event) => {
         const target = ev.target as HTMLInputElement
+        if (target === num && num.value.trim() === '') return
         let val = Number(target.value)
         if (!Number.isFinite(val)) return
-        if (isLabAB && target === num) {
-          // number input shows absolute value; apply sign from sup
-          val = Math.abs(val) * (signSup && signSup.textContent === '−' ? -1 : 1)
+        if (isLabAB && target === num && val >= 0) {
+          // number input shows the absolute value; the sign comes from the
+          // sup, unless the user typed a minus themselves (-20 means -20)
+          val = val * (signSup && signSup.textContent === '−' ? -1 : 1)
         }
         if (wrapHue) {
           val = ((val % 360) + 360) % 360
@@ -1526,13 +1543,7 @@ export class ColorInput extends HTMLElement {
         channelSignals[key].value = formatted
         // keep controls in sync
         range.value = String(ch[key])
-        if (isLabAB) {
-          const n = Number(ch[key])
-          if (signSup) signSup.textContent = n < 0 ? '−' : '+'
-          num.value = stripLeadingZeros(String(Math.abs(n)))
-        } else {
-          num.value = String(ch[key])
-        }
+        syncNum(target === num)
         pendingApply = apply
         if (rafId === null) {
           rafId = requestAnimationFrame(() => {
@@ -1547,7 +1558,10 @@ export class ColorInput extends HTMLElement {
 
       num.addEventListener('keydown', (ev: KeyboardEvent) => {
         if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return
-        if (!ev.shiftKey && !ev.altKey) return
+        // lab/oklab a and b show their magnitude (sign in the sup), so the
+        // native step would move the magnitude: stuck at 0 (min) and backwards
+        // below it. Step the signed value instead, like Shift+Arrow does
+        if (!ev.shiftKey && !ev.altKey && !isLabAB) return
         ev.preventDefault()
         const dir = ev.key === 'ArrowUp' ? 1 : -1
         const delta = ev.shiftKey ? step * 10 : ev.altKey ? step * 0.1 : step
