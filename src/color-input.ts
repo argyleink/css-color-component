@@ -582,13 +582,12 @@ export class ColorInput extends HTMLElement {
             const eyeDropper = new (window as any).EyeDropper()
             const result = await eyeDropper.open()
             if (result && result.sRGBHex) {
-              const space = this.#space.value
-              // convert to current space and format color
-              const converted = to(result.sRGBHex, space === 'hex' ? 'srgb' : space)
-              const serialized = serialize(converted, {
-                format: space === "hex" ? "hex" : undefined,
-              })
-              const color = this.#hexOut(gencolor(space, displayChannels(space, serialized).ch))
+              // Into the current space at display precision, as a space switch
+              // does. The editing space names its colorjs id there (display-p3
+              // is "p3", a98-rgb is "a98rgb"); passing the CSS name threw and
+              // the pick was silently dropped
+              const color = this.#convertTo(result.sRGBHex, this.#space.value)
+              this.#cancelPendingApply?.()
               this.#value.value = color
               this.#programmaticUpdate = true
               this.setAttribute('value', color)
