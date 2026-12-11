@@ -140,6 +140,10 @@ function readChannels(space: ColorSpace, colorStr: string): { space: ColorSpace;
 
   const ch: Record<string, number> = {}
   const n = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? 0 : v)
+  // Hue is an angle: hsl(390 …) is hsl(30 …) and lch(… -30) is lch(… 330)
+  // (CSS Color 4 § 4.3 normalizes it to [0, 360)). Left as authored, the hue
+  // slider pinned at its 0/359 end and the first nudge jumped the color
+  const hue = (v: number | null | undefined) => ((n(v) % 360) + 360) % 360
 
   if (s === 'oklab') {
     const [l, a, b] = c.coords
@@ -153,7 +157,7 @@ function readChannels(space: ColorSpace, colorStr: string): { space: ColorSpace;
     // Chroma as a percentage of the reference range (0.4 = 100%). Not clamped
     // here: oklch(… 0.45 …) is a valid color and must survive a load untouched
     ch.C = ((n(cc) - minChroma) / (maxChroma - minChroma)) * 100
-    ch.H = n(h)
+    ch.H = hue(h)
   } else if (s === 'lab') {
     const [l, a, b] = c.coords
     ch.L = n(l)
@@ -163,13 +167,13 @@ function readChannels(space: ColorSpace, colorStr: string): { space: ColorSpace;
     const [l, cc, h] = c.coords
     ch.L = n(l)
     ch.C = n(cc) / 1.5 // 0-150 as 0-100%, not clamped (see oklch)
-    ch.H = n(h)
+    ch.H = hue(h)
   } else if (s === 'hsl' || s === 'hwb') {
     // colorjs.io (0.5+) reports S/L and W/B on a 0-100 scale for parsed and
     // converted colors alike. (The old "≤ 1 means 0-1" guess turned
     // hsl(0 1% 50%) into hsl(0 100% 50%).)
     const [h, x, y] = c.coords
-    ch.H = n(h)
+    ch.H = hue(h)
     if (s === 'hsl') {
       ch.S = n(x)
       ch.L = n(y)
