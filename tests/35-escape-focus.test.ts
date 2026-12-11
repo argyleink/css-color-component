@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import './setup'
 import '../src/index'
 
@@ -95,5 +95,19 @@ describe('Escape returns focus to where it was before the picker opened', () => 
     ext.focus()
     el.shadowRoot.querySelector('.panel').hidePopover()
     expect(document.activeElement).toBe(ext)
+  })
+
+  it('an Escape that closed nothing does not turn a later light dismiss into one', () => {
+    const { el, $ } = make()
+    $('button.trigger').focus()
+    el.show($('button.trigger')) // jsdom has no popover CSS, so the trigger click thinks the picker is inline
+    const area = $('.area-picker')
+    area.focus()
+    const now = performance.now()
+    escape(area) // say it closed a native select's list instead
+    const spy = vi.spyOn(performance, 'now').mockReturnValue(now + 5000)
+    chromiumClose(el, area)
+    spy.mockRestore()
+    expect(document.activeElement).toBe(document.body)
   })
 })

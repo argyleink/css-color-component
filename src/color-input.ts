@@ -482,7 +482,7 @@ export class ColorInput extends HTMLElement {
   // Where focus was when the popover opened, and whether Escape is closing
   // it: Escape returns focus there (see the panel's toggle listener)
   #focusBeforeOpen: Element | null = null
-  #escapeClosing = false
+  #escapeAt = -Infinity
   // While an editable color-string field has focus, reactive effects must not
   // rewrite its text out from under the user's caret (re-sync happens on blur)
   #editingField: HTMLInputElement | null = null
@@ -753,9 +753,11 @@ export class ColorInput extends HTMLElement {
     }, { signal })
 
     // An Escape nothing inside handled (the footer field's undo cancels its
-    // own) is about to close the popover; any other key clears the flag
+    // own) closes the popover a moment later. Timestamped, not a flag: an
+    // Escape that closed something else (a native select's list) must not
+    // turn a later light dismiss into an Escape close
     this.#panel?.addEventListener('keydown', (ev: KeyboardEvent) => {
-      this.#escapeClosing = ev.key === 'Escape' && !ev.defaultPrevented
+      this.#escapeAt = ev.key === 'Escape' && !ev.defaultPrevented ? performance.now() : -Infinity
     }, { signal })
 
     // Where focus is as the popover opens (toggle fires a task later, after
@@ -771,8 +773,8 @@ export class ColorInput extends HTMLElement {
         isOpen = el.matches(':popover-open') ?? false
       } catch { }
       this.#open.value = isOpen
-      const escaped = this.#escapeClosing
-      this.#escapeClosing = false
+      const escaped = performance.now() - this.#escapeAt < 500
+      this.#escapeAt = -Infinity
       if (isOpen) {
         // Recorded at beforetoggle (show time); this is the fallback
         this.#focusBeforeOpen ??= deepActiveElement()
