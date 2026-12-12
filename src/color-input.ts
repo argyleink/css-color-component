@@ -48,6 +48,13 @@ const supportsAnchor = CSS.supports?.('anchor-name: --a') ?? false
 
 const DEFAULT_VALUE = 'oklch(75% 75% 180)'
 const DEFAULT_SPACE: ColorSpace = 'oklch'
+
+// The focused element itself, inside any shadow roots
+function deepActiveElement(): Element | null {
+  let el = document.activeElement
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
+  return el
+}
 // How long the color must hold still before it's announced to screen readers
 const ANNOUNCE_DELAY = 600
 const asColorSpace = (value: string | null): ColorSpace | null =>
@@ -472,6 +479,10 @@ export class ColorInput extends HTMLElement {
   #textInput?: HTMLInputElement
   #errorMessage?: HTMLElement
   #lastInvoker: HTMLElement | null = null
+  // Where focus was when the popover opened, and whether Escape is closing
+  // it: Escape returns focus there (see the panel's toggle listener)
+  #focusBeforeOpen: Element | null = null
+  #escapeAt = -Infinity
   // While an editable color-string field has focus, reactive effects must not
   // rewrite its text out from under the user's caret (re-sync happens on blur)
   #editingField: HTMLInputElement | null = null
@@ -741,6 +752,20 @@ export class ColorInput extends HTMLElement {
       }
     }, { signal })
 
+    // An Escape nothing inside handled (the footer field's undo cancels its
+    // own) closes the popover a moment later. Timestamped, not a flag: an
+    // Escape that closed something else (a native select's list) must not
+    // turn a later light dismiss into an Escape close
+    this.#panel?.addEventListener('keydown', (ev: KeyboardEvent) => {
+      this.#escapeAt = ev.key === 'Escape' && !ev.defaultPrevented ? performance.now() : -Infinity
+    }, { signal })
+
+    // Where focus is as the popover opens (toggle fires a task later, after
+    // show(anchor) callers may already have focused something inside)
+    this.#panel?.addEventListener('beforetoggle', (ev: Event) => {
+      if ((ev as ToggleEvent).newState === 'open') this.#focusBeforeOpen = deepActiveElement()
+    }, { signal })
+
     this.#panel?.addEventListener('toggle', () => {
       const el = this.#panel as HTMLElement
       let isOpen = !el.hasAttribute('hidden')
@@ -748,6 +773,28 @@ export class ColorInput extends HTMLElement {
         isOpen = el.matches(':popover-open') ?? false
       } catch { }
       this.#open.value = isOpen
+      const escaped = performance.now() - this.#escapeAt < 500
+      this.#escapeAt = -Infinity
+      if (isOpen) {
+        // Recorded at beforetoggle (show time); this is the fallback
+        this.#focusBeforeOpen ??= deepActiveElement()
+      } else if (escaped) {
+        // Escape (a close request) returns focus to where it was before the
+        // popover opened, per HTML's hide-popover steps. Firefox and WebKit
+        // do; Chromium left it on <body>, so the next Tab started over at the
+        // top of the page. Only when focus is still in the closed panel
+        // (Chromium blurs it a moment later) or already dropped: never pull
+        // it from somewhere the user moved it
+        const before = this.#focusBeforeOpen
+        const active = document.activeElement
+        const inner = this.#root.activeElement
+        const dropped = !active || active === document.body
+          || (active === this && (!inner || el.contains(inner)))
+        if (dropped && before instanceof HTMLElement && before !== document.body && before.isConnected) {
+          before.focus({ preventScroll: true })
+        }
+      }
+      if (!isOpen) this.#focusBeforeOpen = null
       if (isOpen) {
         // ::part(panel) or an inherited color-scheme may have changed the surface
         this.#resolveBackdrop()
