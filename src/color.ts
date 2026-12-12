@@ -188,6 +188,9 @@ export function colorCoords(value: string, space: ColorSpace | string): ColorCoo
   // (at L = 0 or 100 Color.js divides noise by noise: lab(100 0 0) read s = 50)
   if (target === 'hsl' && (Math.abs(y) < POWERLESS_EPSILON || Math.abs(z) < POWERLESS_EPSILON || Math.abs(z - 100) < POWERLESS_EPSILON)) { x = 0; y = 0 }
   else if (target === 'hwb' && y + z >= 100 - POWERLESS_EPSILON) x = 0
+  // Hues read in [0, 360), as CSS computes them (hsl(390 …) is hsl(30 …))
+  if (target === 'hsl' || target === 'hwb') x = ((x % 360) + 360) % 360
+  else if (target === 'lch' || target === 'oklch') z = ((z % 360) + 360) % 360
   return { space: target, coords: [x, y, z], alpha: num(parsed.alpha as number | null) }
 }
 
