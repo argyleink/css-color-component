@@ -11,6 +11,7 @@ import {
   getColorJSSpaceID,
   isRGBLike,
   parseCSSColor,
+  resolveCSSColor,
   reverseColorJSSpaceID,
   type Theme,
   type ColorSpace,
@@ -205,6 +206,8 @@ export class ColorInput extends HTMLElement {
   get value() { return this.#value.value }
   set value(v: string) {
     if (typeof v !== 'string' || !v) return
+    // color-mix() / relative colors load as the color the browser computes
+    v = resolveCSSColor(v)
     try {
       const parsed = parse(v)
       const prevSpace = this.#space.value
@@ -351,6 +354,7 @@ export class ColorInput extends HTMLElement {
   get defaultValue() { return this.#defaultState?.value ?? this.getAttribute('value') ?? DEFAULT_VALUE }
   set defaultValue(v: string) {
     if (typeof v !== 'string' || !v) return
+    v = resolveCSSColor(v)
     try {
       this.#defaultState = { value: v, space: this.#detectSpace(v, parse(v).spaceId) }
     } catch { }
@@ -1064,6 +1068,7 @@ export class ColorInput extends HTMLElement {
     if (this.#programmaticUpdate) return
 
     if (name === 'value' && typeof value === 'string') {
+      value = resolveCSSColor(value)
       try {
         const parsed = parse(value)
         const prevSpace = this.#space.value
@@ -1155,7 +1160,7 @@ export class ColorInput extends HTMLElement {
       try {
         // Fit the authored value attribute when the parser hasn't handed it
         // over yet (`colorspaces` before `value`), never the built-in default
-        const authored = this.getAttribute('value')
+        const authored = resolveCSSColor(this.getAttribute('value') ?? '') || null
         let from = this.#value.value
         let fromSpace = space
         if (authored && authored !== from) {
@@ -1208,7 +1213,7 @@ export class ColorInput extends HTMLElement {
   }
 
   #validateAndSetColor(rawValue: string): boolean {
-    const inputValue = preprocessColorInput(rawValue ?? '')
+    const inputValue = resolveCSSColor(preprocessColorInput(rawValue ?? ''))
     if (!inputValue) return false
 
     try {

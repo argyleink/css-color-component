@@ -32,6 +32,49 @@ colorjs.ColorSpace.register(colorjs.Okhsv);
 const clamp = (v: number | null, min = -Infinity, max = Infinity) =>
   v == null || Number.isNaN(v) ? v : Math.max(min, Math.min(max, v))
 
+// CSS Color 5 notations colorjs.io can't parse: color-mix() and relative
+// colors (`oklch(from red l c h)`, `rgb(from #123 r g b / 50%)`)
+const COLOR5 = /color-mix\(|\(\s*from\s/i
+// ...unless they depend on where they're used: a var() or env() the probe
+// can't see, or currentcolor / light-dark() / system colors, which resolve
+// against the element and its color-scheme, not one fixed color
+const CONTEXTUAL = /\b(?:var|env|attr|light-dark)\(|currentcolor|\b(?:canvas|canvastext|linktext|visitedtext|activetext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|mark|marktext|graytext|accentcolor|accentcolortext)\b/i
+
+let probe: HTMLElement | null = null
+
+/**
+ * Resolve color-mix() or a relative color to the absolute color the browser
+ * computes for it, e.g. `color-mix(in oklch, red, blue)` →
+ * `oklch(0.539974 0.285457 326.643)`; Chromium, Firefox and WebKit serialize
+ * the computed value in the mix / origin space, which the picker then edits.
+ * Anything else (already parseable, invalid, context-dependent, no DOM) is
+ * returned unchanged.
+ */
+export function resolveCSSColor(str: string): string {
+  if (typeof str !== 'string' || !COLOR5.test(str) || CONTEXTUAL.test(str)) return str
+  if (typeof document === 'undefined' || !document.documentElement || typeof getComputedStyle !== 'function') return str
+  try {
+    parse(str)
+    return str
+  } catch { }
+  try {
+    probe ??= document.createElement('span')
+    probe.style.cssText = 'display:none'
+    probe.style.setProperty('color', str)
+    // The browser rejected it: not a color
+    if (!probe.style.getPropertyValue('color')) return str
+    // Only a connected element has a computed style
+    document.documentElement.append(probe)
+    const computed = getComputedStyle(probe).color
+    probe.remove()
+    parse(computed)
+    return computed
+  } catch {
+    probe?.remove()
+    return str
+  }
+}
+
 /**
  * Parse a CSS color the way a browser does: colorjs.io's parse(), plus the
  * parsed-value-time rules of CSS Color 4 that it leaves out, so the picker
@@ -51,7 +94,15 @@ const clamp = (v: number | null, min = -Infinity, max = Infinity) =>
  */
 export function parseCSSColor(str: string): ColorConstructor {
   const meta: { formatId?: string } = {}
-  const c = parse(str, { meta } as any) as ColorConstructor & { alpha: number | null }
+  let c: ColorConstructor & { alpha: number | null }
+  try {
+    c = parse(str, { meta } as any) as typeof c
+  } catch (e) {
+    // color-mix() / relative colors: parse what the browser computes
+    const resolved = resolveCSSColor(str)
+    if (resolved === str) throw e
+    c = parse(resolved, { meta } as any) as typeof c
+  }
   const [x, y, z] = c.coords as [number, number, number]
   const fmt = meta.formatId
   let coords = [x, y, z] as [number, number, number]
