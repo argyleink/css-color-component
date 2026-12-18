@@ -84,6 +84,14 @@ describe('color-mix() and relative colors', () => {
     expect(changes[0]).toMatchObject({ value: COMPUTED[authored], colorspace: space })
   })
 
+  it('leaves no probe element behind', () => {
+    const el = make()
+    const before = document.documentElement.querySelectorAll('*').length
+    el.value = 'color-mix(in oklch, red, blue)'
+    el.value = 'color-mix(in oklch, red, nonsense)'
+    expect(document.documentElement.querySelectorAll('*').length).toBe(before)
+  })
+
   it('keeps the alpha of a relative color', () => {
     const el = make()
     el.value = 'oklch(from red calc(l * 0.5) c h / 0.5)'
@@ -123,6 +131,9 @@ describe('color-mix() and relative colors', () => {
     'color-mix(in oklch, currentcolor, blue)',
     'oklch(from currentcolor l c h)',
     'color-mix(in oklch, Canvas, blue)',
+    'color-mix(in srgb, red, Window)',
+    'rgb(from ButtonHighlight r g b)',
+    'color-mix(in srgb, -webkit-link, red)',
     'color-mix(in oklch, light-dark(red, blue), white)',
     'color-mix(in oklch, red, nonsense)',
   ])('ignores %s (depends on where it is used, or invalid)', (authored) => {

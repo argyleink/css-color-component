@@ -37,8 +37,20 @@ const clamp = (v: number | null, min = -Infinity, max = Infinity) =>
 const COLOR5 = /color-mix\(|\(\s*from\s/i
 // ...unless they depend on where they're used: a var() or env() the probe
 // can't see, or currentcolor / light-dark() / system colors, which resolve
-// against the element and its color-scheme, not one fixed color
-const CONTEXTUAL = /\b(?:var|env|attr|light-dark)\(|currentcolor|\b(?:canvas|canvastext|linktext|visitedtext|activetext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|mark|marktext|graytext|accentcolor|accentcolortext)\b/i
+// against the element, its color-scheme and forced colors, not one fixed
+// color (CSS Color 4 § 6.2 system colors, deprecated ones and vendor ones too)
+const SYSTEM_COLORS = [
+  'canvas', 'canvastext', 'linktext', 'visitedtext', 'activetext',
+  'buttonface', 'buttontext', 'buttonborder', 'field', 'fieldtext',
+  'highlight', 'highlighttext', 'selecteditem', 'selecteditemtext', 'mark',
+  'marktext', 'graytext', 'accentcolor', 'accentcolortext', 'activeborder',
+  'activecaption', 'appworkspace', 'background', 'buttonhighlight',
+  'buttonshadow', 'captiontext', 'inactiveborder', 'inactivecaption',
+  'inactivecaptiontext', 'infobackground', 'infotext', 'menu', 'menutext',
+  'scrollbar', 'threeddarkshadow', 'threedface', 'threedhighlight',
+  'threedlightshadow', 'threedshadow', 'window', 'windowframe', 'windowtext',
+]
+const CONTEXTUAL = new RegExp(`\\b(?:var|env|attr|light-dark)\\(|currentcolor|-(?:webkit|moz)-|\\b(?:${SYSTEM_COLORS.join('|')})\\b`, 'i')
 
 let probe: HTMLElement | null = null
 
