@@ -1520,8 +1520,6 @@ export class ColorInput extends HTMLElement {
       lab.htmlFor = id
       range.setAttribute('aria-label', name)
       const unit = isAngle ? ' degrees' : isPercentage ? '%' : ''
-      const syncValueText = () => range.setAttribute('aria-valuetext', `${shown(ch[key])}${unit}`)
-      syncValueText()
       if (key === 'ALP') {
         range.classList.add('alpha')
         try {
@@ -1538,6 +1536,14 @@ export class ColorInput extends HTMLElement {
       num.step = String(step)
       num.classList.add(`ch-${key.toLowerCase()}`)
       num.setAttribute('aria-label', name)
+      const syncValueText = () => {
+        const text = `${shown(ch[key])}${unit}`
+        range.setAttribute('aria-valuetext', text)
+        // lab/oklab a and b fields show the magnitude, the sign sits in a sup:
+        // without this, -0.12 is read as "0.12"
+        if (isLabAB) num.setAttribute('aria-valuetext', text)
+      }
+      syncValueText()
       num.value = isLabAB ? String(Math.abs(Number(shown(ch[key])))) : shown(ch[key])
 
       const numWrapper = document.createElement('div')

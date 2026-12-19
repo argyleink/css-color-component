@@ -61,6 +61,10 @@ describe('channel controls have accessible names and values', () => {
     const [, a, b] = rows(el).map(x => x.range.getAttribute('aria-valuetext'))
     expect(a).toBe('-0.12')
     expect(b).toBe('0.05')
+    // the a field shows 0.12 with the minus in a sup; it must not read as +0.12
+    const aNum = rows(el)[1].num
+    expect(aNum.value).toBe('.12')
+    expect(aNum.getAttribute('aria-valuetext')).toBe('-0.12')
   })
 
   it('keeps aria-valuetext in step with slider input, arrow keys and el.value', async () => {
