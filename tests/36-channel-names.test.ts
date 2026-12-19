@@ -39,7 +39,7 @@ describe('channel controls have accessible names and values', () => {
       const r = rows(el)
       expect(r.map(x => x.range.getAttribute('aria-label'))).toEqual(names)
       expect(r.map(x => x.num.getAttribute('aria-label'))).toEqual(names)
-      // clicking the letter focuses its slider
+      // the letter is the slider's <label>
       for (const { range, lab } of r) {
         expect(lab.htmlFor).toBe(range.id)
         expect(el.shadowRoot.getElementById(range.id)).toBe(range)
@@ -54,6 +54,9 @@ describe('channel controls have accessible names and values', () => {
     expect(C).toBe('50%')
     expect(H).toBe('30 degrees')
     expect(A).toBe('50%')
+    // number fields carry the same text; their visual unit sups are hidden
+    expect(rows(el).map(x => x.num.getAttribute('aria-valuetext'))).toEqual(['70%', '50%', '30 degrees', '50%'])
+    expect(el.shadowRoot.querySelectorAll('.num-wrapper sup:not([aria-hidden="true"])').length).toBe(0)
   })
 
   it('lab a/b read as signed numbers without a unit', () => {
@@ -73,6 +76,7 @@ describe('channel controls have accessible names and values', () => {
     L.value = '42'
     L.dispatchEvent(new Event('input', { bubbles: true }))
     expect(L.getAttribute('aria-valuetext')).toBe('42%')
+    expect(Ln.getAttribute('aria-valuetext')).toBe('42%')
 
     Ln.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true, cancelable: true }))
     expect(L.getAttribute('aria-valuetext')).toBe('52%')

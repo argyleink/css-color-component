@@ -1539,9 +1539,9 @@ export class ColorInput extends HTMLElement {
       const syncValueText = () => {
         const text = `${shown(ch[key])}${unit}`
         range.setAttribute('aria-valuetext', text)
-        // lab/oklab a and b fields show the magnitude, the sign sits in a sup:
-        // without this, -0.12 is read as "0.12"
-        if (isLabAB) num.setAttribute('aria-valuetext', text)
+        // The field's unit and lab/oklab a/b sign are visual <sup>s (hidden
+        // from the a11y tree below): without this, -0.12 is read as "0.12"
+        num.setAttribute('aria-valuetext', text)
       }
       syncValueText()
       num.value = isLabAB ? String(Math.abs(Number(shown(ch[key])))) : shown(ch[key])
@@ -1552,11 +1552,13 @@ export class ColorInput extends HTMLElement {
       if (isPercentage || isAngle) {
         const unit = document.createElement('sup')
         unit.textContent = isAngle ? '°' : '%'
+        unit.setAttribute('aria-hidden', 'true')
         numWrapper.appendChild(unit)
       }
       let signSup: HTMLElement | null = null
       if (isLabAB) {
         signSup = document.createElement('sup')
+        signSup.setAttribute('aria-hidden', 'true')
         const val = Number(ch[key] ?? 0)
         // Sign of the displayed number, so -0.4 shows +0, never −0
         signSup.textContent = Number(shown(val)) < 0 ? '−' : '+'
