@@ -1510,6 +1510,18 @@ export class ColorInput extends HTMLElement {
       if (bg) range.style.backgroundImage = bg
       if (bgColor) range.style.backgroundColor = bgColor
       range.value = String(ch[key] ?? 0)
+      // The visible label is a single letter ("L", "C") sitting beside the
+      // controls, not wrapping or pointing at them, so screen readers met
+      // eight nameless "slider 70" / "spin button 70" controls. Name both by
+      // the channel and give the slider its unit, as the area already does
+      const name = lab.title || label
+      const id = `ch-${key.toLowerCase()}-range`
+      range.id = id
+      lab.htmlFor = id
+      range.setAttribute('aria-label', name)
+      const unit = isAngle ? ' degrees' : isPercentage ? '%' : ''
+      const syncValueText = () => range.setAttribute('aria-valuetext', `${shown(ch[key])}${unit}`)
+      syncValueText()
       if (key === 'ALP') {
         range.classList.add('alpha')
         try {
@@ -1525,6 +1537,7 @@ export class ColorInput extends HTMLElement {
       num.max = isLabAB ? String(Math.max(Math.abs(min), Math.abs(max))) : String(max)
       num.step = String(step)
       num.classList.add(`ch-${key.toLowerCase()}`)
+      num.setAttribute('aria-label', name)
       num.value = isLabAB ? String(Math.abs(Number(shown(ch[key])))) : shown(ch[key])
 
       const numWrapper = document.createElement('div')
@@ -1589,6 +1602,7 @@ export class ColorInput extends HTMLElement {
         channelSignals[key].value = formatted
         // keep controls in sync
         range.value = String(ch[key])
+        syncValueText()
         syncNum(target === num)
         pendingApply = apply
         if (rafId === null) {
@@ -1622,6 +1636,7 @@ export class ColorInput extends HTMLElement {
         ch[key] = formatted
         channelSignals[key].value = formatted
         range.value = String(ch[key])
+        syncValueText()
         syncNum(false)
         pendingApply = apply
         if (rafId === null) {
@@ -1643,6 +1658,7 @@ export class ColorInput extends HTMLElement {
         ch[key] = raw
         if (channelSignals[key]) channelSignals[key].value = String(raw)
         range.value = String(raw)
+        syncValueText()
         if (isLabAB) {
           const n = Number(shown(raw))
           if (signSup) signSup.textContent = n < 0 ? '−' : '+'
