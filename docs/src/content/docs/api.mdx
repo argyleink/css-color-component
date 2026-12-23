@@ -545,6 +545,8 @@ The popover includes a two-dimensional color area. Its model changes with the ac
 
 Click or drag anywhere inside the area to update the current color. The thumb tracks the current position and the serialized value updates as you move.
 
+The area stays on its hue when a color has none. Pick black, white, or a gray in a space whose string can't carry a hue (`#000`, `rgb()`, `color(display-p3 ...)`), then move back out, and you return to the hue you were editing.
+
 ### Keyboard navigation
 
 Focus the area and use the arrow keys:

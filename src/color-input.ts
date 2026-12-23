@@ -18,7 +18,7 @@ import {
 } from './color'
 import { AreaPicker } from './area-picker'
 import { formatChannel } from './utils/channel-formatting'
-import { gencolor, parseIntoChannels, preprocessColorInput, displayChannels, type ChannelRecord } from './utils/color-conversion'
+import { expandHex, gencolor, parseIntoChannels, preprocessColorInput, displayChannels, type ChannelRecord } from './utils/color-conversion'
 import {
   computeCandidates,
   findFirstFitOrMaxArea,
@@ -86,9 +86,6 @@ const spaceOption = (space: ColorSpace) => `<option value="${space}">${space ===
 // A wrapping <label> also holds the control itself (and maybe others), so
 // collect only its own text, skipping control subtrees and hidden content
 const LABEL_SKIP = 'color-input, input, select, textarea, button, datalist, output, [hidden], [aria-hidden="true"], script, style'
-/** #rgb / #rgba → #rrggbb / #rrggbbaa, so short and long hex compare equal */
-const expandHex = (hex: string) =>
-  hex.length === 4 || hex.length === 5 ? '#' + [...hex.slice(1)].map(c => c + c).join('') : hex
 
 const labelText = (label: HTMLElement) => {
   const walker = document.createTreeWalker(label, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
