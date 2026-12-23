@@ -12,6 +12,10 @@ import { formatChannel, serializeChannel } from './channel-formatting'
 
 export type ChannelRecord = Record<string, string | number>
 
+/** #rgb / #rgba → #rrggbb / #rrggbbaa, so short and long hex compare equal */
+export const expandHex = (hex: string) =>
+  hex.length === 4 || hex.length === 5 ? '#' + [...hex.slice(1)].map(c => c + c).join('') : hex
+
 const noLeadZero = (v: any) => String(v).replace(/^(-?)0\./, '$1.')
 
 /**

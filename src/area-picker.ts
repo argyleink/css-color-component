@@ -1,7 +1,7 @@
 import { computed, effect, signal } from "@preact/signals-core";
-import { ColorConstructor, inGamut, serialize, to } from "colorjs.io/fn";
+import { ColorConstructor, inGamut, parse, serialize, to } from "colorjs.io/fn";
 import { getColorJSSpaceID, isRGBLike, type ColorSpace } from "./color";
-import { gencolor, displayChannels } from "./utils/color-conversion";
+import { expandHex, gencolor, displayChannels } from "./utils/color-conversion";
 import AreaPickerWorker from './area-picker.worker.ts?worker&inline';
 
 type AreaConfig = {
@@ -127,6 +127,13 @@ export function areaValueText(spaceId: string, x: number, y: number): string {
   const fy = Number.isFinite(y) ? y : 0;
   return `${xName} ${xFmt(fx)}, ${yName} ${yFmt(fy)}`;
 }
+
+// The area's hue is an OKLab angle (okhsv and oklch share it), an lch() string's
+// is a CIELAB one. A gray has no hue to convert, so read it off a faint tint:
+// what the hue tends to as the chroma runs out, so it doesn't jump on arrival
+const OK_HUE: Record<string, undefined | 0 | 2> = { okhsv: 0, oklch: 2 };
+const lchToOkHue = (h: number) => to({ spaceId: "lch", coords: [50, 1, h], alpha: 1 }, "oklch").coords[2];
+const okToLchHue = (h: number) => to({ spaceId: "oklch", coords: [0.6, 0.002, h], alpha: 1 }, "lch").coords[2];
 
 const getAreaConfig = (color: null | ColorConstructor) => {
   if (color) {
@@ -634,6 +641,10 @@ export class AreaPicker {
   #color = signal<null | ColorConstructor>(null);
   #space = signal<null | ColorSpace>(null);
   #showGamutBoundaries = signal(true);
+  // The color the area last stood on, unrounded. The committed string can't
+  // say what hue a gray, black or white was picked from (#000 has none), and
+  // in 8 bits a near-gray says the wrong one; see setValue()
+  #held: null | ColorConstructor = null;
   // store color during drag to prevent jitter from conversions
   #draggingColor = signal<null | ColorConstructor>(null);
   #effectiveConfig = signal<null | AreaConfig>(null);
@@ -726,27 +737,14 @@ export class AreaPicker {
       this.#worker = null;
     }
 
-    // The value an area color commits as: the editing space, gamut mapped,
-    // at display precision (a drag is a user edit)
-    const toValue = (newColor: ColorConstructor): string | null => {
-      const space = this.#space.value;
-      if (!space) {
-        return null;
-      }
-      const targetSpace = getColorJSSpaceID(
-        space === "hex" ? "srgb" : space
-      );
-      const targetColor = to(newColor, targetSpace, { inGamut: true });
-      const serialized = serialize(targetColor, {
-        format: space === "hex" ? "hex" : undefined,
-      })
-      return gencolor(space, displayChannels(space, serialized).ch);
-    };
-
     const handleChange = (newColor: ColorConstructor, isDragging = false) => {
-      const value = toValue(newColor);
+      const value = this.#toValue(newColor);
       if (value !== null) {
+        this.#held = newColor;
         onChange(value, isDragging);
+        // Along the black edge the string stays #000, so no setValue() came
+        // back: take the new spot here, or the thumb snaps to the old one
+        if (this.#held === newColor) this.#color.value = newColor;
       }
     };
 
@@ -963,16 +961,16 @@ export class AreaPicker {
         // chroma at that lightness) are under the 1% (0.004) the value keeps,
         // and dark okhsv steps vanish in 8-bit hex. Grow the step until the
         // committed value actually moves, or the thumb is pinned at an edge
-        const current = toValue(color);
+        const current = this.#toValue(color);
         let newCoords = stepped(1);
-        for (let scale = 2; scale <= 100 && toValue({ ...color, coords: newCoords }) === current; scale++) {
+        for (let scale = 2; scale <= 100 && this.#toValue({ ...color, coords: newCoords }) === current; scale++) {
           const next = stepped(scale);
           if (next[config.xIndex] === newCoords[config.xIndex] && next[config.yIndex] === newCoords[config.yIndex]) break;
           newCoords = next;
         }
         // Pinned at an edge: the value can't move, so don't commit (and emit
         // a change event for) the same color again
-        if (toValue({ ...color, coords: newCoords }) === current) return;
+        if (this.#toValue({ ...color, coords: newCoords }) === current) return;
         handleChange({ ...color, coords: newCoords });
       },
       { signal: this.#controller.signal }
@@ -1166,6 +1164,49 @@ export class AreaPicker {
     });
   }
 
+  // The value an area color commits as: the editing space, gamut mapped,
+  // at display precision (a drag is a user edit)
+  #toValue(newColor: ColorConstructor): string | null {
+    const space = this.#space.peek();
+    if (!space) {
+      return null;
+    }
+    const targetSpace = getColorJSSpaceID(
+      space === "hex" ? "srgb" : space
+    );
+    const targetColor = to(newColor, targetSpace, { inGamut: true });
+    // lch() can carry a gray's hue, as oklch() does: keep it for the H slider
+    const hue = newColor.coords[2];
+    if (space === "lch" && targetColor.coords[2] === null && hue !== null) {
+      targetColor.coords[2] = okToLchHue(hue);
+    }
+    const serialized = serialize(targetColor, {
+      format: space === "hex" ? "hex" : undefined,
+    })
+    return gencolor(space, displayChannels(space, serialized).ch);
+  }
+
+  // The hue and saturation `color` lost on its way through the value string.
+  // Mostly this is the area's own pick coming back; an edit that only touched
+  // the alpha counts too
+  #restoreHeld(color: ColorConstructor, value: string) {
+    const held = this.#held;
+    if (!held || !(color.spaceId in OK_HUE)) return;
+    if (held.spaceId === color.spaceId) {
+      const same = this.#toValue({ ...held, alpha: color.alpha });
+      if (same !== null && expandHex(same) === expandHex(value)) {
+        color.coords = [...held.coords];
+        return;
+      }
+    }
+    // A gray from anywhere else (a slider, typed text): stay on the last hue.
+    // Only a gray: oklch(60% 50% none) has chroma and paints as hue 0
+    const gray = color.coords[OK_HUE[color.spaceId]!] === null && Math.abs(color.coords[1] ?? 0) < 1e-6;
+    if (gray && held.spaceId in OK_HUE) {
+      color.coords[OK_HUE[color.spaceId]!] = held.coords[OK_HUE[held.spaceId]!];
+    }
+  }
+
   setValue(color: string, space: ColorSpace) {
     this.#space.value = space;
     try {
@@ -1188,11 +1229,18 @@ export class AreaPicker {
         // For srgb/hex, convert to OKHSV
         colorObject = to(color, "okhsv");
       }
-      this.#color.value = {
+      const next: ColorConstructor = {
         spaceId: colorObject.space.id,
         coords: colorObject.coords,
         alpha: colorObject.alpha,
       };
+      if (space === 'lch' && next.coords[2] === null) {
+        const { spaceId, coords: [, , hue] } = parse(color);
+        if (spaceId === 'lch' && hue !== null) next.coords[2] = lchToOkHue(hue);
+      }
+      this.#restoreHeld(next, color);
+      this.#held = next;
+      this.#color.value = next;
     } catch {
       // If parsing fails, keep the current value or set to null
       this.#color.value = null;
