@@ -480,11 +480,23 @@ picker.dispatchEvent(cmd);
 
 ## Events
 
-The `<color-input>` element dispatches three custom events:
+The `<color-input>` element dispatches four custom events:
+
+### input
+
+Fired while someone edits the color, the way `<input type="color">` does: on every step of an area or slider drag, arrow key, valid keystroke, eyedropper pick, or colorspace switch that changes it. `value` is already the new color when it fires, and the detail is the same as [`change`](#change).
+
+```js
+picker.addEventListener("input", (event) => {
+  document.body.style.background = event.target.value;
+});
+```
+
+Setting `value` or `colorspace` from code, or resetting the form, never fires `input`.
 
 ### change
 
-Fired when the color value changes. The event detail contains:
+Fired on every update, right after `input` for edits, and also when code sets `value` or `colorspace` or the form resets. Unlike the native control, it doesn't wait for the drag to end. The event detail contains:
 
 ```ts
 interface ChangeDetail {

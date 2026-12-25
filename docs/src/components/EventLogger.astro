@@ -70,7 +70,7 @@ const loggerId = `logger-${Math.random().toString(36).substr(2, 9)}`;
         const timeStr = new Date(log.time).toLocaleTimeString();
         let detailStr = '';
         
-        if (log.type === 'change' && log.detail) {
+        if (log.detail) {
           detailStr = ` → <span class="event-log-dot" style="background:${log.detail.value}"></span><strong>${log.detail.value}</strong> (${log.detail.colorspace}, ${log.detail.gamut})`;
         }
 
@@ -81,10 +81,11 @@ const loggerId = `logger-${Math.random().toString(36).substr(2, 9)}`;
       }).join('');
     }
 
-    picker.addEventListener('change', (e: Event) => {
-      const customEvent = e as CustomEvent;
-      addLog('change', customEvent.detail);
-    });
+    for (const type of ['input', 'change']) {
+      picker.addEventListener(type, (e: Event) => {
+        addLog(type, (e as CustomEvent).detail);
+      });
+    }
 
     picker.addEventListener('open', () => {
       addLog('open');
