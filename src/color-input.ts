@@ -222,7 +222,8 @@ export class ColorInput extends HTMLElement {
   }
 
   get colorspace() { return this.#space.value }
-  set colorspace(s: ColorSpace | string) {
+  set colorspace(s: ColorSpace | string) { this.#setSpace(s) }
+  #setSpace(s: ColorSpace | string, edited = false) {
     // An unknown space has no controls to render; ignore it like a bad value
     const next = s ? toColorSpace(s) : (this.#spaceList()?.[0] ?? DEFAULT_SPACE)
     // ...and so is a space the `colorspaces` list leaves out of the menu
@@ -249,7 +250,7 @@ export class ColorInput extends HTMLElement {
       this.#switchOrigin = { value: origin.value, space: origin.space, shown: newValue }
       this.#value.value = newValue
       this.setAttribute('value', newValue)
-      this.#emitChange()
+      this.#emitChange(edited)
     } catch { }
     this.#programmaticUpdate = false
     // The space select, sliders and number fields follow, as for el.value
@@ -562,11 +563,12 @@ export class ColorInput extends HTMLElement {
     if (areaPickerEl && getComputedStyle(areaPickerEl).display !== 'none') {
       this.#areaPicker = new AreaPicker(areaPickerEl, (picked, isDragging) => {
         const color = this.#hexOut(picked)
+        const edited = color !== this.#value.value
         this.#value.value = color
         this.#programmaticUpdate = true
         this.setAttribute('value', color)
         this.#programmaticUpdate = false
-        this.#emitChange()
+        this.#emitChange(edited)
         this.#updateControls()
       })
 
@@ -596,11 +598,12 @@ export class ColorInput extends HTMLElement {
               // the pick was silently dropped
               const color = this.#convertTo(result.sRGBHex, this.#space.value)
               this.#cancelPendingApply?.()
+              const edited = color !== this.#value.value
               this.#value.value = color
               this.#programmaticUpdate = true
               this.setAttribute('value', color)
               this.#programmaticUpdate = false
-              this.#emitChange()
+              this.#emitChange(edited)
               this.#renderControls()
             }
           } catch {
@@ -728,13 +731,19 @@ export class ColorInput extends HTMLElement {
           if (!colorChanged && !textDirty) return
           ev.preventDefault()
           ev.stopPropagation()
-          if (colorChanged) this.#restoreColor(start!.value, start!.space)
+          if (colorChanged) this.#restoreColor(start!.value, start!.space, { edited: true })
           info.value = this.#value.value
           setInvalid(false)
           info.select()
         }
       }, { signal })
     }
+
+    // The panel's own sliders and fields fire native `input` events, which are
+    // composed: they reached the page as if the host had fired them, before
+    // `value` was updated (sliders apply on the next frame) or for text that
+    // isn't a color. Keep them in here; #emitChange() fires the host's own
+    this.#root.addEventListener('input', (ev) => ev.stopPropagation(), { signal })
 
     // Command API handler
     this.addEventListener('command', (ev: Event) => {
@@ -803,8 +812,8 @@ export class ColorInput extends HTMLElement {
     }, { signal })
 
     this.#spaceSelect.addEventListener('change', () => {
-      // the colorspace setter re-renders controls itself
-      this.colorspace = this.#spaceSelect!.value as ColorSpace
+      // #setSpace re-renders controls itself
+      this.#setSpace(this.#spaceSelect!.value, true)
     }, { signal })
 
     // Reactive effects
@@ -1181,12 +1190,19 @@ export class ColorInput extends HTMLElement {
     else this.#updateControls()
   }
 
-  #emitChange() {
+  // `change` fires for every update, code's included. `edited` marks one the
+  // user made that moved the color: like <input type="color">, that fires
+  // `input` first, and setting `value` from code never does
+  #emitChange(edited = false) {
+    if (edited) this.dispatchEvent(new CustomEvent<ChangeDetail>('input', { detail: this.#changeDetail(), bubbles: true, composed: true }))
+    this.dispatchEvent(new CustomEvent<ChangeDetail>('change', { detail: this.#changeDetail(), bubbles: true }))
+  }
+
+  #changeDetail(): ChangeDetail {
     // value is always a parsed, valid color by now; the fallback only guards the event
     let coords: [number, number, number] = [0, 0, 0], alpha = 1
     try { ({ coords, alpha } = this.getCoords()) } catch { }
-    const detail: ChangeDetail = { value: this.#value.value, colorspace: this.#space.value, gamut: this.#gamut.value, coords, alpha }
-    this.dispatchEvent(new CustomEvent<ChangeDetail>('change', { detail, bubbles: true }))
+    return { value: this.#value.value, colorspace: this.#space.value, gamut: this.#gamut.value, coords, alpha }
   }
 
   // The footer field used to be an <output>, whose implicit role="status"
@@ -1220,6 +1236,7 @@ export class ColorInput extends HTMLElement {
       // Update value and colorspace (typed short hex grows to 6/8 digits
       // under `no-hex-shorten`)
       const committed = this.#hexOut(fitted.value)
+      const edited = spaceChanged || committed !== this.#value.value
       this.#space.value = nextSpace
       this.#value.value = committed
       this.#programmaticUpdate = true
@@ -1227,7 +1244,7 @@ export class ColorInput extends HTMLElement {
       this.setAttribute('colorspace', nextSpace)
       this.#programmaticUpdate = false
       if (this.#spaceSelect) this.#spaceSelect.value = nextSpace
-      this.#emitChange()
+      this.#emitChange(edited)
 
       // Keep sliders and numeric inputs in step with the committed string
       if (spaceChanged) this.#renderControls()
@@ -1241,7 +1258,7 @@ export class ColorInput extends HTMLElement {
   // Put back an exact value/space pair without re-detecting the space, so an
   // abandoned edit lands back where it started even when the space came from
   // `initial-colorspace` rather than the value string
-  #restoreColor(value: string, space: ColorSpace, { silent = false } = {}) {
+  #restoreColor(value: string, space: ColorSpace, { silent = false, edited = false } = {}) {
     // A reset target, saved form state or Escape snapshot can name a space
     // the `colorspaces` list has since dropped: it lands in an offered one
     try { ({ value, space } = this.#fitToOffered(value, space)) } catch { }
@@ -1253,7 +1270,7 @@ export class ColorInput extends HTMLElement {
     this.setAttribute('colorspace', space)
     this.#programmaticUpdate = false
     this.#syncPanel(spaceChanged)
-    if (!silent) this.#emitChange()
+    if (!silent) this.#emitChange(edited)
   }
 
   // ──────────────────────────────────────────────────────────────────────────────
@@ -1565,11 +1582,12 @@ export class ColorInput extends HTMLElement {
 
       const apply = () => {
         const next = this.#hexOut(gencolor(space, ch))
+        const edited = next !== this.#value.value
         this.#value.value = next
         this.#programmaticUpdate = true
         this.setAttribute('value', next)
         this.#programmaticUpdate = false
-        this.#emitChange()
+        this.#emitChange(edited)
       }
 
       // What the number field shows for ch[key]. While the user is typing in

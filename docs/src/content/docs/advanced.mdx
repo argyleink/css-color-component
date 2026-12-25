@@ -92,7 +92,7 @@ From a developer’s perspective, the component typically does this when values 
 2. infer or apply the active editing colorspace
 3. convert the color for the relevant controls
 4. serialize a normalized string back to `value`
-5. emit `change` with the latest `value`, `colorspace`, and `gamut`
+5. emit `input` (user edits only), then `change`, with the latest `value`, `colorspace`, and `gamut`
 
 That means `value` is best treated as the component’s canonical serialized output, not necessarily a byte-for-byte preservation of the original source string.
 
