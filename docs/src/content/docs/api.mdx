@@ -457,14 +457,14 @@ The legacy setter `picker.setAnchorElement = customAnchor` is also supported.
 
 ## Command API Integration
 
-`<color-input>` listens for [Popover command events](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API#invoking_commands) so you can wire it up with declarative `popovertarget` controls or custom command dispatchers.
+`<color-input>` listens for [Popover command events](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API#invoking_commands) so you can wire it up with declarative `commandfor` buttons or custom command dispatchers.
 
-- Buttons with `popovertarget` automatically send `show`, `hide`, or `toggle` commands that the element consumes.
-- The component accepts either the short (`show`, `hide`, `toggle`) or Popover-specific (`show-popover`, `hide-popover`, `toggle-popover`) command strings.
+- Buttons with `commandfor` and `command` need no script. (`popovertarget` can't open the picker: it only works on an element with the `popover` attribute, and the popover here is inside the component.)
+- The component accepts either the short (`show`, `close`, `toggle`) or Popover-specific (`show-popover`, `hide-popover`, `toggle-popover`) command strings.
 - When a command originates from an invoker element, that invoker becomes the new popover anchor via `setAnchor()`.
 
 ```html
-<button popovertarget="picker" popovertargetaction="toggle">
+<button commandfor="picker" command="toggle-popover">
   Toggle color picker
 </button>
 <color-input id="picker"></color-input>

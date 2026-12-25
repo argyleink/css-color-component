@@ -45,6 +45,8 @@ export interface ChangeDetail {
 }
 
 const supportsAnchor = CSS.supports?.('anchor-name: --a') ?? false
+// The panel's distance from the trigger in index.css (margin-block-end)
+const CSS_ANCHOR_GAP = 12
 
 const DEFAULT_VALUE = 'oklch(75% 75% 180)'
 const DEFAULT_SPACE: ColorSpace = 'oklch'
@@ -1279,21 +1281,34 @@ export class ColorInput extends HTMLElement {
   #lastPlacement: Placement | null = null
   #lastPanelSize: Size | null = null
   #cleanup: Array<() => void> = []
+  // The anchor those cleanups observe
+  #followed: HTMLElement | null = null
   #rafId: number | null = null
 
-  #usingCSSAnchor() {
-    const anchor = this.#anchor.value
-    const isInternal = !anchor || anchor === this.#internalTrigger
-    return supportsAnchor && isInternal && !this.#lastInvoker
+  // The stylesheet's anchor positioning places the panel at the built-in
+  // trigger, above or below it. That's all it can do: for any other opener, or
+  // when the panel is taller than the room on both sides (a phone in
+  // landscape), #positionNow() places it instead
+  #usingCSSAnchor(panel: HTMLElement) {
+    const anchor = this.#anchor.value ?? this.#lastInvoker ?? this.#internalTrigger
+    if (!supportsAnchor || !anchor || anchor !== this.#internalTrigger) return false
+    // Page CSS made it an inline picker: leave it in the flow
+    if (!panel.dataset.placement && getComputedStyle(panel).position !== 'fixed') return true
+    const { top, bottom } = anchor.getBoundingClientRect()
+    // On-screen room: a trigger scrolled out of view adds none
+    const vh = window.innerHeight
+    const room = Math.max(Math.min(top, vh), vh - Math.max(bottom, 0)) - CSS_ANCHOR_GAP
+    return this.#measurePanel(panel).height <= room
   }
 
   #startReposition() {
-    if (this.#usingCSSAnchor()) return
-
-    if (this.#cleanup.length) return
+    const anchor = this.#anchor.value ?? this.#lastInvoker ?? this.#internalTrigger
+    // show(another) while open moves the panel and follows the new anchor
+    if (this.#cleanup.length && anchor === this.#followed) return
+    this.#stopReposition()
+    this.#followed = anchor ?? null
     this.#scheduleReposition()
 
-    const anchor = this.#anchor.value ?? this.#lastInvoker ?? this.#internalTrigger
     if (!anchor || !this.#panel) return
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -1351,29 +1366,48 @@ export class ColorInput extends HTMLElement {
 
   #positionNow() {
     if (!this.#panel) return
-    if (this.#usingCSSAnchor()) return
     const panel = this.#panel as HTMLElement
+    if (this.#usingCSSAnchor(panel)) {
+      if (panel.dataset.placement) {
+        delete panel.dataset.placement
+        for (const prop of ['position', 'left', 'top', 'max-height', 'overflow']) panel.style.removeProperty(prop)
+      }
+      return
+    }
+    // [data-placement] switches the stylesheet's position-area off, so left
+    // and top count from the viewport rather than from the built-in trigger
+    panel.dataset.placement ??= 'bottom-center'
+    panel.style.position = 'fixed'
 
     const anchorRect = this.#getAnchorRect()
     const insets = getSafeAreaInsets()
     const viewport = getViewportClampRect(insets)
-    const size = this.#measurePanel(panel)
+    const natural = this.#measurePanel(panel)
+    const maxPanelHeight = viewport.bottom - viewport.top
+    const size = { width: natural.width, height: Math.min(natural.height, maxPanelHeight) }
 
     const candidates = computeCandidates(anchorRect, size)
+    // Beside the anchor the panel can slide up or down without covering it
+    for (const c of candidates) {
+      if (!/^(right|left)/.test(c.placement)) continue
+      c.top = Math.min(Math.max(c.top, viewport.top), viewport.bottom - size.height)
+      c.bottom = c.top + size.height
+    }
     const pick = findFirstFitOrMaxArea(candidates, viewport, this.#lastPlacement)
     this.#lastPlacement = pick.placement
 
     const left = Math.round(Math.min(Math.max(pick.left, viewport.left), viewport.right - size.width))
     let top = Math.round(Math.min(Math.max(pick.top, viewport.top), viewport.bottom - size.height))
 
-    // Fix overlap: if "top" placement got clamped into the anchor, flip to bottom
-    if (pick.placement.startsWith('top') && top + size.height > anchorRect.top - GUTTER) {
-      top = Math.round(anchorRect.bottom + GUTTER)
+    // Fix overlap: if "top" placement got clamped into the anchor, flip to
+    // bottom, unless that would push it off the screen
+    const below = Math.round(anchorRect.bottom + GUTTER)
+    if (pick.placement.startsWith('top') && top + size.height > anchorRect.top - GUTTER && below + size.height <= viewport.bottom) {
+      top = below
       pick.placement = pick.placement.replace('top', 'bottom') as Placement
     }
 
-    const maxPanelHeight = viewport.bottom - viewport.top
-    if (size.height > maxPanelHeight) {
+    if (natural.height > maxPanelHeight) {
       panel.style.maxHeight = `${maxPanelHeight}px`
       panel.style.overflow = 'auto'
     } else if (panel.style.maxHeight) {
@@ -1381,7 +1415,6 @@ export class ColorInput extends HTMLElement {
       panel.style.overflow = ''
     }
 
-    panel.style.position = 'fixed'
     panel.style.left = `${left}px`
     panel.style.top = `${top}px`
     panel.dataset.placement = pick.placement
@@ -1408,7 +1441,21 @@ export class ColorInput extends HTMLElement {
     }
   }
 
+  // The panel's own size, whatever it was last clamped or moved to: measuring
+  // the clamped box read as "fits now" and unclamped it again, every frame.
+  // offsetWidth/Height also ignore the entrance animation's scale
   #measurePanel(panel: HTMLElement): Size {
+    if (panel.offsetHeight > 0) {
+      const { left, maxHeight, overflow } = panel.style
+      const scrolled = panel.scrollTop
+      if (panel.dataset.placement) panel.style.left = '0px'
+      panel.style.maxHeight = panel.style.overflow = ''
+      const size = { width: panel.offsetWidth, height: panel.offsetHeight }
+      Object.assign(panel.style, { left, maxHeight, overflow })
+      if (scrolled) panel.scrollTop = scrolled
+      return (this.#lastPanelSize = size)
+    }
+
     const rect = panel.getBoundingClientRect()
     if (rect.width > 0 && rect.height > 0) {
       this.#lastPanelSize = { width: rect.width, height: rect.height }
