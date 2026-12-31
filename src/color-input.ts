@@ -192,22 +192,49 @@ export class ColorInput extends HTMLElement {
   // first space the list names. The original string is kept as the switch
   // origin, so picking its space again later (if it becomes offered) or
   // switching back and forth stays lossless
-  #fitToOffered(value: string, space: ColorSpace): { value: string; space: ColorSpace } {
+  #fitToOffered(value: string, space: ColorSpace, target?: ColorSpace): { value: string; space: ColorSpace } {
     const list = this.#spaceList()
     if (!list || list.includes(space)) return { value, space }
-    const target = list[0]
+    target ??= list[0]
     const shown = this.#convertTo(value, target)
     this.#switchOrigin = { value, space, shown }
     return { value: shown, space: target }
+  }
+
+  // `colorspace` as set before the first connect. Markup and frameworks hand
+  // over attributes and properties in any order, so a `value` that comes after
+  // it must not win; connectedCallback applies it once everything has arrived
+  #authoredSpace: ColorSpace | null = null
+  // Whether the editing space was chosen (the menu, a typed color, the
+  // `colorspace` attribute or property), which ends `initial-colorspace`
+  #spacePicked = false
+  #pickSpace(space: ColorSpace) {
+    this.#spacePicked = space !== this.initialColorspace
+    if (!this.#spaceSelect) this.#authoredSpace = space
+  }
+
+  // The space `initial-colorspace` asks for, if the menu offers it
+  #initialSpace(): ColorSpace | null {
+    const space = toColorSpace(this.getAttribute('initial-colorspace'))
+    return space && this.#isOffered(space) ? space : null
+  }
+
+  // Where a color set from code opens: in `initial-colorspace` until someone
+  // picks another space, with its string kept as written; otherwise in the
+  // space its notation names. Throws when it isn't a color
+  #placeColor(value: string): { value: string; space: ColorSpace } {
+    const space = this.#detectSpace(value, parse(value).spaceId, this.#space.value)
+    const initial = this.#spacePicked ? null : this.#initialSpace()
+    const fitted = this.#fitToOffered(value, space, initial ?? undefined)
+    return { value: fitted.value, space: initial ?? fitted.space }
   }
 
   get value() { return this.#value.value }
   set value(v: string) {
     if (typeof v !== 'string' || !v) return
     try {
-      const parsed = parse(v)
       const prevSpace = this.#space.value
-      const fitted = this.#fitToOffered(v, this.#detectSpace(v, parsed.spaceId, prevSpace))
+      const fitted = this.#placeColor(v)
       const nextSpace = fitted.space
       // Echoing the current value back (a framework binding `change` to
       // `value`) is a no-op: no re-render, and no change event to echo again
@@ -225,12 +252,14 @@ export class ColorInput extends HTMLElement {
 
   get colorspace() { return this.#space.value }
   set colorspace(s: ColorSpace | string) { this.#setSpace(s) }
-  #setSpace(s: ColorSpace | string, edited = false) {
+  #setSpace(s: ColorSpace | string, { edited = false, picked = true } = {}) {
     // An unknown space has no controls to render; ignore it like a bad value
     const next = s ? toColorSpace(s) : (this.#spaceList()?.[0] ?? DEFAULT_SPACE)
     // ...and so is a space the `colorspaces` list leaves out of the menu
     if (!next || !this.#isOffered(next)) return
     const prevSpace = this.#space.value
+    // Before the first connect even the default space counts as asked for
+    if (picked && s && (next !== prevSpace || !this.#spaceSelect)) this.#pickSpace(next)
     // Same space: nothing to convert, re-render or announce (a framework
     // binding `change` to `colorspace` must not recurse or rebuild mid-drag)
     if (next === prevSpace) return
@@ -309,9 +338,13 @@ export class ColorInput extends HTMLElement {
     if (!target) throw new RangeError(`Unsupported color space: ${space}`)
     return colorCoords(this.#value.value, target)
   }
-  get initialColorspace() { return asColorSpace(this.getAttribute('initial-colorspace')) }
+  /**
+   * The space colors open in, whatever format they're written in, until
+   * another one is picked. Reflects `initial-colorspace`; null when unset.
+   */
+  get initialColorspace() { return toColorSpace(this.getAttribute('initial-colorspace')) }
   set initialColorspace(s: ColorSpace | string | null) {
-    const next = asColorSpace(typeof s === 'string' ? s : null)
+    const next = toColorSpace(s)
     if (next) this.setAttribute('initial-colorspace', next)
     else this.removeAttribute('initial-colorspace')
   }
@@ -335,7 +368,8 @@ export class ColorInput extends HTMLElement {
   // What a form reset restores: the color (and editing space) the element was
   // first connected with. The `value` attribute can't serve as the default the
   // way it does for <input>, because the component reflects every edit into it.
-  #defaultState: { value: string; space: ColorSpace } | null = null
+  // `picked`: whether it was a chosen space, or one `initial-colorspace` decides
+  #defaultState: { value: string; space: ColorSpace; picked?: boolean } | null = null
   #disabled = false
   #pendingRestore: string | null = null
 
@@ -352,7 +386,7 @@ export class ColorInput extends HTMLElement {
   set defaultValue(v: string) {
     if (typeof v !== 'string' || !v) return
     try {
-      this.#defaultState = { value: v, space: this.#detectSpace(v, parse(v).spaceId) }
+      this.#defaultState = { value: v, space: this.#detectSpace(v, parse(v).spaceId), picked: this.#defaultState?.picked }
     } catch { }
   }
   get validity() { return this.#internals?.validity }
@@ -378,8 +412,11 @@ export class ColorInput extends HTMLElement {
 
   formResetCallback() {
     const start = this.#defaultState
-    if (!start || (start.value === this.#value.value && start.space === this.#space.value)) return
-    this.#restoreColor(start.value, start.space)
+    if (!start) return
+    this.#spacePicked = !!start.picked
+    const space = (!start.picked && this.#initialSpace()) || start.space
+    if (start.value === this.#value.value && space === this.#space.value) return
+    this.#restoreColor(start.value, space)
   }
 
   // Session history (back/forward, reload) and autofill hand back either the
@@ -402,8 +439,11 @@ export class ColorInput extends HTMLElement {
       }
     } catch { }
     try {
-      const parsed = parse(value)
-      space ??= this.#detectSpace(value, parsed.spaceId)
+      if (space) {
+        parse(value)
+        // A saved space other than the initial one was picked before leaving
+        if (this.#initialSpace()) this.#pickSpace(space)
+      } else ({ value, space } = this.#placeColor(value))
     } catch { return }
     // Like native controls, a UA-initiated restore fires no change event
     this.#restoreColor(value, space, { silent: true })
@@ -488,7 +528,7 @@ export class ColorInput extends HTMLElement {
   #editingField: HTMLInputElement | null = null
   // The color as it stood when the footer field took focus, so Escape can undo
   // the whole edit — commits are live, so the text alone isn't enough to revert
-  #editStart: { value: string; space: ColorSpace } | null = null
+  #editStart: { value: string; space: ColorSpace; picked: boolean } | null = null
   #valueLiveRegion?: HTMLElement
   #announceTimeout: number | null = null
   // Suppresses the announcement of the value the component loads with
@@ -545,6 +585,8 @@ export class ColorInput extends HTMLElement {
     this.#connection?.abort()
     this.#connection = new AbortController()
     const signal = this.#connection.signal
+    this.#upgradeProperty('initialColorspace')
+    this.#upgradeProperty('colorspace')
     this.#upgradeProperty('value')
     this.#upgradeProperty('name')
     this.#upgradeProperty('disabled')
@@ -706,7 +748,7 @@ export class ColorInput extends HTMLElement {
       }, { signal })
       this.#infoInput.addEventListener('focus', () => {
         this.#editingField = this.#infoInput!
-        this.#editStart = { value: this.#value.value, space: this.#space.value }
+        this.#editStart = { value: this.#value.value, space: this.#space.value, picked: this.#spacePicked }
         this.#infoInput!.select()
       }, { signal })
       this.#infoInput.addEventListener('blur', () => {
@@ -733,7 +775,10 @@ export class ColorInput extends HTMLElement {
           if (!colorChanged && !textDirty) return
           ev.preventDefault()
           ev.stopPropagation()
-          if (colorChanged) this.#restoreColor(start!.value, start!.space, { edited: true })
+          if (colorChanged) {
+            this.#spacePicked = start!.picked
+            this.#restoreColor(start!.value, start!.space, { edited: true })
+          }
           info.value = this.#value.value
           setInvalid(false)
           info.select()
@@ -815,7 +860,7 @@ export class ColorInput extends HTMLElement {
 
     this.#spaceSelect.addEventListener('change', () => {
       // #setSpace re-renders controls itself
-      this.#setSpace(this.#spaceSelect!.value, true)
+      this.#setSpace(this.#spaceSelect!.value, { edited: true })
     }, { signal })
 
     // Reactive effects
@@ -890,31 +935,34 @@ export class ColorInput extends HTMLElement {
 
     // Defaults
     if (!this.hasAttribute('value')) this.setAttribute('value', DEFAULT_VALUE)
-    if (this.#attrsStale) this.#writeBackAttrs()
-    const initialSpace = !this.hasAttribute('colorspace')
-      ? asColorSpace(this.getAttribute('initial-colorspace'))
-      : null
-    const resolvedInitialSpace = initialSpace && this.#isOffered(initialSpace) ? initialSpace : null
-    if (resolvedInitialSpace) {
-      this.#space.value = resolvedInitialSpace
-      // A value already moved into the first `colorspaces` entry starts over
-      // from the authored string, converted to the initial space instead
+    // `colorspace` beats `initial-colorspace`, and both beat the space `value`
+    // names, whichever order they arrived in
+    const authored = this.#authoredSpace
+    this.#authoredSpace = null
+    const authoredSpace = authored && this.#isOffered(authored) ? authored : null
+    if (authored && !authoredSpace) this.#spacePicked = false
+    const initialSpace = authoredSpace || this.#spacePicked ? null : this.#initialSpace()
+    const startSpace = authoredSpace ?? initialSpace
+    if (startSpace) {
+      this.#space.value = startSpace
+      // A value already converted on the way here (to the first `colorspaces`
+      // entry, or by `colorspace`) starts over from the authored string. Under
+      // `colorspace` it is normalized below, without rounding
       const origin = this.#switchOrigin
-      if (origin?.shown === this.#value.value && origin.space !== resolvedInitialSpace) {
+      if (origin?.shown === this.#value.value && origin.space !== startSpace) {
         try {
-          const shown = this.#convertTo(origin.value, resolvedInitialSpace)
+          const shown = authoredSpace ? origin.value : this.#convertTo(origin.value, startSpace)
           this.#switchOrigin = { ...origin, shown }
           this.#value.value = shown
-          this.#programmaticUpdate = true
-          this.setAttribute('value', shown)
-          this.#programmaticUpdate = false
-        } catch { this.#programmaticUpdate = false }
+          this.#attrsStale = true
+        } catch { }
       }
     }
-    if (!this.hasAttribute('colorspace')) {
-      // If we have a value attribute, the colorspace was already detected in attributeChangedCallback
-      // So we should sync the attribute with the detected internal space value
+    if (this.#attrsStale) this.#writeBackAttrs()
+    if (startSpace || !this.hasAttribute('colorspace')) {
+      this.#programmaticUpdate = true
       this.setAttribute('colorspace', this.#space.value)
+      this.#programmaticUpdate = false
     }
 
     this.#spaceSelect.value = this.#space.value
@@ -926,7 +974,7 @@ export class ColorInput extends HTMLElement {
     // lowercase hex that already holds the same bytes is left exactly as
     // authored (#3366aa stays #3366aa, not #36a); anything else in hex mode
     // (red, rgb(), #ABC, #rrggbbff) is still converted to canonical hex
-    if (!resolvedInitialSpace) {
+    if (!initialSpace) {
       try {
         const authored = this.#value.value
         const { ch } = parseIntoChannels(this.#space.value, authored)
@@ -941,6 +989,7 @@ export class ColorInput extends HTMLElement {
     this.#announceReady = true
 
     this.#defaultState ??= { value: this.#value.value, space: this.#space.value }
+    this.#defaultState.picked ??= this.#spacePicked
     if (this.#pendingRestore !== null) {
       const state = this.#pendingRestore
       this.#pendingRestore = null
@@ -963,7 +1012,7 @@ export class ColorInput extends HTMLElement {
 
   // A property set before the element upgraded (common with frameworks)
   // shadows the class accessor; re-run it through the setter
-  #upgradeProperty(prop: 'value' | 'name' | 'disabled' | 'defaultValue') {
+  #upgradeProperty(prop: 'initialColorspace' | 'colorspace' | 'value' | 'name' | 'disabled' | 'defaultValue') {
     if (!Object.prototype.hasOwnProperty.call(this, prop)) return
     const v = (this as any)[prop]
     delete (this as any)[prop]
@@ -1073,9 +1122,8 @@ export class ColorInput extends HTMLElement {
 
     if (name === 'value' && typeof value === 'string') {
       try {
-        const parsed = parse(value)
         const prevSpace = this.#space.value
-        const fitted = this.#fitToOffered(value, this.#detectSpace(value, parsed.spaceId, prevSpace))
+        const fitted = this.#placeColor(value)
         this.#value.value = fitted.value
         this.#space.value = fitted.space
         if (fitted.value !== value) this.#writeBackAttrs()
@@ -1090,8 +1138,10 @@ export class ColorInput extends HTMLElement {
         this.#writeBackAttrs()
       } else if (next) {
         const prevSpace = this.#space.value
+        this.#pickSpace(next)
         this.#space.value = next
-        if (next !== value) {
+        // Written back later during upgrade: see #writeBackAttrs()
+        if (next !== value && this.#spaceSelect) {
           this.#programmaticUpdate = true
           this.setAttribute('colorspace', next)
           this.#programmaticUpdate = false
@@ -1157,7 +1207,8 @@ export class ColorInput extends HTMLElement {
       const fallback = this.#spaceList()![0]
       if (this.#spaceSelect) {
         this.#renderSpaceOptions()
-        this.colorspace = fallback
+        // The list moved it, nobody picked it
+        this.#setSpace(fallback, { picked: false })
         return
       }
       try {
@@ -1239,6 +1290,7 @@ export class ColorInput extends HTMLElement {
       // under `no-hex-shorten`)
       const committed = this.#hexOut(fitted.value)
       const edited = spaceChanged || committed !== this.#value.value
+      if (spaceChanged) this.#pickSpace(nextSpace)
       this.#space.value = nextSpace
       this.#value.value = committed
       this.#programmaticUpdate = true

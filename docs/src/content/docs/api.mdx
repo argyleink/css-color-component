@@ -65,17 +65,27 @@ The `colorspace` attribute controls which editing space the UI uses.
 ></color-input>
 ```
 
-When this changes, the component converts the current color into the requested space and rebuilds the controls to match.
+When this changes, the component converts the current color into the requested space and rebuilds the controls to match. In markup it can come before or after `value`; the result is the same.
 
 ### initial-colorspace
 
-Use `initial-colorspace` when you want the picker to open in a specific editing space without rewriting the incoming `value` string on first render.
+Use `initial-colorspace` when you want the picker to open in a specific editing space, whatever format the color is in, without rewriting the incoming `value` string.
 
 ```html
 <color-input value="#000" initial-colorspace="hsl"></color-input>
 ```
 
-If `colorspace` is also present, `colorspace` wins.
+It also covers colors your code or framework loads later through the `value` attribute or property. `picker.value` stays the string you set until someone edits it.
+
+```js
+const picker = document.querySelector("color-input"); // initial-colorspace="hsl"
+picker.value = "#3b82f6"; // still HSL controls
+picker.value; // "#3b82f6"
+```
+
+Once another space is picked, the attribute steps aside and later values open in the space they're written in. Choosing from the menu, typing a color (it opens in the space it's written in), and setting `colorspace` all count as picking. Resetting the form brings the initial space back.
+
+It uses the same spellings as `colorspace`. If `colorspace` is also present, `colorspace` wins.
 
 <Tabs>
   <TabItem label="Hex value, HSL UI">
@@ -323,7 +333,7 @@ Supported values:
 - `xyz-d50`
 - `xyz-d65`
 
-**initialColorspace** - Preferred startup color space
+**initialColorspace** - The space colors open in until another one is picked
 
 ```js
 console.log(picker.initialColorspace); // null | "hsl" | "oklch" | ...
